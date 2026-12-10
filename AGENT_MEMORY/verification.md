@@ -26,6 +26,14 @@ Bluetooth hands-free line (the owner's 9 Dec file), a real microphone's runs to 
 the mouth against the voice's onsets (the camera), and the voice's phrasing against the music's beat (the hold on
 the track — the 9 Dec file's half second was there, not in the camera).
 
+CI (`.github/workflows/ci.yml`): **the workflow file was invalid YAML from 18 Nov to 10 Dec** — two step names carried
+a bare `: ` ("…SingersVoice: a singer…", "…text size: nothing…"), which YAML reads as a mapping, so GitHub refused the
+file and every push's run said "No jobs were run" (the owner's 10 Dec mail). Fixed 10 Dec (the colons gone), with the
+job's `timeout-minutes` 15 → 150 (the labs and every e2e in a row take over an hour: the live meet alone ~25 min),
+ffmpeg installed on the runner (the labs and the e2es measure sound with it) and the audio lab added as a step. Keep
+step names free of `: `, `#` and leading quotes, or quote them. The suite has not yet been seen green on GitHub's
+runners (4 cores): the first full run is the push of 10 Dec.
+
 Rules: labs and e2es run in CI (`.github/workflows/ci.yml`); run the audio lab after any change under
 `apps/web/src/audio` or `apps/web/public/worklets`; run the studio and live e2es after any change to the stage,
 the mix or the recorders; e2es compete for CPU — run them one at a time.

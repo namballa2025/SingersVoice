@@ -16,7 +16,7 @@ jobs:
   verify:
     name: typecheck · test · build · budget · secrets
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,7 +65,11 @@ jobs:
         run: |
           npm i --no-save playwright@1.63.0
           npx playwright install --with-deps chromium
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg  # the labs and the e2es measure sound with it
           node tools/ci/screenshots.mjs screenshots
+
+      - name: The audio lab (the vocal chain and the mix bus rendered offline and measured — the gate, the howl suppressor, the clean start, a phone-call microphone, every preset, the finished mix on a bass-heavy song, the Grand Studio, the duck, PERFORMER MODE)
+        run: node tools/ci/audio-lab.mjs
 
       - name: The audience's player, measured (Opus batches → one continuous sound at 48 and 44.1 kHz)
         run: node tools/ci/mix-lab.mjs
@@ -89,7 +93,7 @@ jobs:
       - name: The first sign-in with Google faked (the Drive box left unticked is "One more tick", never an error; a fresh token's refusal asked again; the folders made)
         run: node tools/ci/signin-e2e.mjs screenshots
 
-      - name: Coupons (the gate on who may use SingersVoice: a singer out until the coupon issued to their address is entered; the code or the date changed by the admin puts them out at once; the gate off)
+      - name: Coupons (the gate on who may use SingersVoice — a singer out until the coupon issued to their address is entered; the code or the date changed by the admin puts them out at once; the gate off)
         env:
           BASE_PATH: /SingersVoice/
         run: node tools/ci/coupons-e2e.mjs screenshots
@@ -99,12 +103,12 @@ jobs:
           BASE_PATH: /SingersVoice/
         run: node tools/ci/roles-e2e.mjs screenshots
 
-      - name: The Studio's stage (the voice zoom live and in the saved file, eased; the Camera & zoom sheet during the song; the Sound sheet's preview and Save; the NONE background; the saved performance half as big again as the show stage; one capture per visit on an iPhone, the setup's one question, a blocked camera told)
+      - name: The Studio's stage (the voice zoom live and in the saved file, eased; the Camera & zoom sheet during the song; the Sound sheet's preview and Save; the NONE background; the saved performance a quarter as big again as the show stage, the whole head and the chest; a clean start; the count-in answered; the phone-call microphone notice; one capture per visit on an iPhone, the setup's one question, a blocked camera told)
         env:
           BASE_PATH: /SingersVoice/
         run: node tools/ci/studio-e2e.mjs screenshots
 
-      - name: Every screen fits a phone (320→820 px at every text size: nothing wider than the window; the stage keeps its Start button and readable lyrics on screen)
+      - name: Every screen fits a phone (320→820 px at every text size — nothing wider than the window; the stage keeps its Start button and readable lyrics on screen)
         env:
           BASE_PATH: /SingersVoice/
         run: node tools/ci/fit-e2e.mjs screenshots
