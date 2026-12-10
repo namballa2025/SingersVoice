@@ -56,7 +56,13 @@ singing — at least 15 dB down at the chain's output and a breath right after a
 half; the sung phrase, its last 100 ms and its first 30 ms untouched, a leading "s" within 4 dB); **the howl
 suppressor** (section 0a: a 9.3 kHz tone rising from −60 to −12 dBFS over 1.5 s beside a voice leaves at least
 25 dB down once steady and under −40 dBFS at 1 s on its way up, the voice under 4 kHz within 0.3 dB of the render
-without the tone, and a voice alone — its harmonics, its vibrato — is never notched); the chain's impulse
+without the tone, and a voice alone — its harmonics, its vibrato — is never notched); **a clean start** (section
+0b, 10 Dec: a −36 dBFS bright burst 0.4 s before the first phrase — a Bluetooth line opening — at least 16 dB down at
+the chain's output, the line's hiss before it at least 15 dB down, the first phrase within 0.5 dB and its first 30 ms
+within 3 dB, a later burst in a break at least 12 dB down); **a phone-call microphone** (section 0c, 10 Dec: the
+chain fitted to a narrowband line leaves the 8–16 kHz band at least 20 dB under the plain chain's with the voice
+within 1 dB; the gate's bandwidth measure reads a voice over a line falling off at 7.5 kHz under 0.015 and the same
+voice over a microphone's hiss over 0.035); the chain's impulse
 response has one arrival (every parallel path delay-matched, no comb filter) and the worklet chain holds
 the voice under 3.2 ms (PERFORMER MODE's share of what a singer hears late: the safety limiter's 2 ms and
 three `sv-shaper` stages of 15 frames), the de-esser passes a
@@ -68,12 +74,16 @@ measured after the voice's limiter, which holds up to 3 dB off a voice steered t
 silence after them stays silent, the mix at 0 / 0 sits still, and at +30 / +30 the guard brings it back
 under its line with no sample over the ceiling; **the finished mix, every preset** (section 6): on a
 bass-heavy mastered song normalised to the track target, a −15 dBFS voice sung in phrases through each
-of the sixteen presets — the music lands at −14 LUFS, the voice stands 4–6 LU over it (vocal-only and
-track-only renders of the same bus; at least 3.5, Octave Down 2.3), a sung phrase lands at −7…−12.5 LUFS, the
-limiter takes under 2.5 LU off it on average and nothing passes −1.2 dBFS, the chain leaves the voice
-mid-forward (its 1–5 kHz against its 100–400 Hz, a decibel or more over the raw voice's; Octave Down is
-excused), and the duck steps the music back 3 dB under a phrase and has it back within a second (the
-track's own path rendered beside the output); **PERFORMER MODE** (section 7): the same voice through the
+of the sixteen presets — the music lands at −12.8 LUFS (10 Dec: +1.2 dB, the owner's "+15 %"; measured −13.5 on this
+song), the voice stands 3.2–5 LU over it (vocal-only and track-only renders of the same bus; at least 2.6, Octave
+Down 1.4 — measured 1.9), a sung phrase lands at −7…−12.5 LUFS, the limiter takes under 2.5 LU off it on average and
+nothing passes −1.2 dBFS, the chain leaves the voice mid-forward (its 1–5 kHz against its 100–400 Hz, a decibel or
+more over the raw voice's; Octave Down is excused), and the duck steps the music back 4 dB under a phrase (10 Dec;
+3 before) and has it back within a fifth of that a second later (the track's own path rendered beside the output);
+**the Grand Studio** (section 6b, 10 Dec: the plate on the music is a colour, not a level — within 0.5 LU of the mix
+without it (measured 0.2); what it adds sits −9…−17 dB under the music while it plays (measured −13.8 / −12.6, left /
+right: the render with the plate less the render without — measured −14.8 / −13.9); half a second after the music stops its tail is 18–40 dB
+under the music (measured −42 dBFS against −14.4), inaudible by 1.5 s; the music alone never passes −1.2 dBFS); **PERFORMER MODE** (section 7): the same voice through the
 monitor's rider alone (`MONITOR_RIDER`) lands at the performer level (−15), 7 dB under the publish rider's —
 about half as loud in the singer's ears as in the recording; the noise gate turns a −52 dBFS room down by over 10 dB between two sung phrases and
 leaves the phrases themselves alone (the first 30 ms of one included); the pitch stage puts a tone a
@@ -143,6 +153,10 @@ publisher's show view, opened in the lobby, receives both. With both mics open t
 talk-back (the arriving vocal plays on each stage device, and the host's device starts filming the
 meet) and, once the song runs, Solo foldback (muted again). Then both
 get ready and the host starts the song: the test asserts the same mesh carries on (no reconnection),
+that the lyric lines carry their singers' colours (read right after the kickstart, before anything else —
+10 Dec: a slow machine had taken the song past its first lines), that the count-in sounded its three
+clicks on both devices and each device's hold on the track is the lag plus a sane round trip (10 Dec;
+these fake microphones sing through the clicks, so nothing need be measured),
 that both devices lay out two performers on the live stage with video linked both ways through the
 SVT DB relay (cut-outs drawn on both halves), that the host's cued pause freezes both timelines
 at the same position and that resume restarts both together. A third, privileged account (carol,
@@ -276,10 +290,27 @@ file (frame by frame, through the Performances player):
   balance at its defaults (0 / 0 dB).
 - **NONE** (Stage background): the stage shows the camera picture as it is at once (the room's wall on the strip, no
   backdrop behind), survives a reload, is shown chosen in the picker; another background brings the cut-out back.
-- **The saved performance** (`video/stage.ts` 'solo'): the singer's head half as big again in the file as on the live
-  strip's show stage (×1.5, measured), the crown near the top edge (from 1.5 % down, under 40 %) and the whole head in
-  the upper part with the chest below it; the Performances player as tall as the window allows, at the file's own
-  aspect; *Play mix* in the review plays the take through the mix bus.
+- **The saved performance** (`video/stage.ts` 'solo'): the singer's head a quarter as big again in the file as on the live
+  strip's show stage (×1.25 since 10 Dec — ×1.5 before, which cut the crown on a low camera; measured 1.27), the crown
+  near the top edge (from 1.5 % down, under 40 %) and the whole head in the upper part with the chest below it; the
+  Performances player as tall as the window allows, at the file's own aspect; *Play mix* in the review plays the take
+  through the mix bus.
+- **A clean start** (10 Dec): the saved file begins a moment before the music (0.05–1.6 s: the recorder starts a second
+  before the kickstart, never at the tap — the count-in is not in the file) and that moment is silent (under −50 dBFS
+  up to 0.25 s before the music: the singer's voice enters the mix from 0.15 s before the first beat, `armVocalAt`).
+- **The camera note** (10 Dec): the stage bar's chip reads 'close' for the fake person (who stands close); never 'top'
+  (their crown is inside the picture).
+- **The phone-call microphone notice** (10 Dec; section 8): the fake microphone is full-band, so no notice during the
+  song (the synthetic voice, with nothing over 2 kHz, is judged 'unknown', never 'phone'); forced (`inputBand`
+  'phone'), the chip says "Phone-call microphone (…): thin sound, about half a second behind" and its *Use this
+  device's microphone* captures another microphone anew — the judgement starts over, the notice is gone.
+- **The count-in answered** (10 Dec; section 8, a second browser): a microphone that "counts along" — Chrome's fake
+  microphone plays its file from the top at every capture, and Start captures anew, so three words 1.2 s apart land
+  some 0.2–0.8 s after the three clicks — gives the round trip: the chip says what to do, the countdown shows 3 · 2 · 1,
+  all three clicks answered and none busy, the round trip within 80 ms of what the capture's own clock says the words'
+  lag was, the device remembering it (`sv.audio.rtt`, 'count-in'), the recording's hold on the track 250 ms + the round
+  trip + the chain, and the singer told ("Your earphones' delay: N ms"). The main browser's microphone, which sings
+  through its count-in, measures nothing (every click busy or unanswered).
 - **The review's timeline** (24 Nov): Forward 10 s while playing (the position jumps ahead and plays on), Back 10 s,
   Pause holds the position and offers Play mix, the bar seeks the paused take anywhere, Play mix goes on from there;
   *Discard* beside *Save* while the take is only in Temp, gone once it is saved (the button then says Saved).
@@ -298,8 +329,9 @@ file (frame by frame, through the Performances player):
   while the fake microphone sings — the ears within 3 dB of −15 (K-weighted), the bus's voice −13…−7 dBFS RMS
   with the music ducked, the two at least 3.5 dB apart.
 - **The saved take's sound** (ffmpeg's EBU R128 on the file): −13…−7 LUFS integrated, the sung phrases at
-  least −11 LUFS short-term and 4 LU over the breaks (the music a quarter louder since 24 Nov), true peak under
-  −0.5 dBFS (measured −0.9…−1.1: the −1.5 ceiling and the AAC overshoot).
+  least −11 LUFS short-term and 1.2 LU over the breaks (measured 1.6–2.6: the music a quarter louder since 24 Nov and
+  +1.2 dB more since 10 Dec with the duck at 4 dB, the sum on the final limiter while a phrase is sung — 4.7 before
+  10 Dec), true peak under −0.5 dBFS (measured −0.9…−1.1: the −1.5 ceiling and the AAC overshoot).
 - **The permissions** (`lib/permissions.ts`, `video/capture.ts`): a phone that says it is an iPhone makes ONE
   getUserMedia for camera + microphone at the stage's entry, none at Start (the engine takes the camera's microphone),
   none for the next song (the microphone parked between songs); a computer opens the camera alone at entry and the

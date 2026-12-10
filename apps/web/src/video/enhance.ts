@@ -38,9 +38,15 @@ export const isWeak = (): boolean => cores() <= 3;
 export function packSize(computer = isComputer(), weak = isWeak()): { width: number; height: number } {
   return weak ? { width: 320, height: 426 } : computer ? { width: 720, height: 960 } : { width: 480, height: 640 };
 }
-/** What the camera is asked for: 1080p on a computer (the cut-out's pixels are real ones), 720p on a phone (the pipeline stays light). */
+/**
+ * What the camera is asked for: its whole field, 4:3 (10 Dec) — 1440×1080 on a computer (the cut-out's pixels are real
+ * ones), 960×720 on a phone (the pipeline stays light). A phone's or tablet's camera is a 4:3 sensor: asked for 16:9 (as
+ * until 10 Dec) it gives the middle of its picture with the top and bottom cut away — on a camera that sits low, the
+ * singer's crown (the owner's recordings of 24 Nov and 9 Dec). A 16:9 webcam asked for 4:3 gives its middle columns
+ * and all its rows: nothing lost above the head either way. The stage frame crops its 3:4 picture from the camera's.
+ */
 export function cameraSize(computer = isComputer()): { width: number; height: number } {
-  return computer ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
+  return computer ? { width: 1440, height: 1080 } : { width: 960, height: 720 };
 }
 /** Whether this browser records H.264 in MP4 — which it offers only with a platform (hardware) encoder: Windows, Mac, iOS, Android; not Linux. */
 export function hardwareShow(): boolean {

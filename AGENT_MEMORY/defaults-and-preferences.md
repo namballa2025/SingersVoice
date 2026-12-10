@@ -1,6 +1,6 @@
 # Defaults and preferences
 
-Updated 24 Nov 2026 (evening). Read before changing any default. A default is what a new singer gets; a singer's own
+Updated 10 Dec 2026. Read before changing any default. A default is what a new singer gets; a singer's own
 setting replaces it and is kept (device localStorage + the Config folder in Drive), except where a dated
 migration below says otherwise.
 
@@ -11,17 +11,21 @@ migration below says otherwise.
 | Preset | Studio | `AUDIO_SETTINGS_DEFAULTS.activePresetId` |
 | Hear myself (monitor) | off (headphones only; speakers feed back) | `audioSettings.monitor` |
 | Your voice in your ears (PERFORMER MODE) | 0 dB = about half as loud as the published voice (−15 K-weighted; its own number, untouched on 24 Nov) | `audioSettings.monitorDb` |
-| Backing level in your ears | 85 % of the performer track level (−16 LUFS — held there when the published track rose to −14 on 24 Nov: `EARS_TRACK_TRIM_DB`) | `audioSettings.backingGain` (never touches the recording) |
+| Backing level in your ears | 85 % of the performer track level (−16 LUFS — held there when the published track rose to −14 on 24 Nov and to −12.8 on 10 Dec: `EARS_TRACK_TRIM_DB`) | `audioSettings.backingGain` (never touches the recording) |
 | Track / Vocal volume (PUBLISH MODE) | 0 / 0 dB (reset once for everyone on 23 Nov, `mixV4`) | `appSettings.trackDb / vocalDb` |
 | Tempo / key shift | 1.00× / 0 st (a join sings the show as it was sung) | `audioSettings` |
 | Voice gate | on, amount 0.75 (= 27 dB of range before the compressors; 24 Nov evening: a voice-evidence gate — the room AND the breaths turned down whenever no voice is heard; `audio-modes.md`) | `params.gtOn / gtAmt` |
 | Howl suppressor | always on (no control: a feedback squeal is never wanted); the lab can switch it off (`chain.setHowl`) | `voxforge.ts` 'sv-howl' |
 | Echo cancellation ("I'm on speakers") | off | `appSettings.echoCancellation` |
-| Count-in | on | `appSettings.countIn` |
+| Count-in | on — 10 Dec: three clicks in the ears 1.2 s apart (`COUNT_ALONG`, `COUNT_IN_LEAD_S` 3.6 s), the singer counting with them measures the earphones' round trip for the recording (`audio-modes.md`); off: 0.6 s of lead and no clicks. The remembered figure: localStorage `sv.audio.rtt` `{ ms, input, how: 'count-in' \| 'sync-check' \| 'take', at }` | `appSettings.countIn` |
 | Instrument input | off (not on iOS: one capture per page) | `appSettings.instrumentOn` |
 
-The publish mix targets (`PUBLISH_MIX`, 24 Nov): track −14 LUFS (its own ceiling −4 dBFS), vocal −7.8 K (ceiling −1 dBFS),
-duck 3 dB, guard −5 K, mix ceiling −1.5 dBFS. The performer monitor (`PERFORMER_MONITOR`): vocal −15 K, track −16 LUFS.
+The publish mix targets (`PUBLISH_MIX`, 24 Nov; the track 10 Dec): track **−12.8 LUFS** (its own ceiling −4 dBFS; the
+Grand Studio plate on it, `GRAND_STUDIO`), vocal −7.8 K (ceiling −1 dBFS), duck **4 dB** (10 Dec; was 3), guard −5 K,
+mix ceiling −1.5 dBFS.
+The performer monitor (`PERFORMER_MONITOR`): vocal −15 K, track −16 LUFS — never touched. A phone-call microphone
+(judged by the gate's bandwidth measure, 10 Dec) fits the chain to the line by itself (`setNarrowband`) and the stage bar
+offers the device's own microphone; nothing is saved from that unless the singer taps the button (`audioInputId`).
 
 ## Picture and stage
 
@@ -29,13 +33,15 @@ duck 3 dB, guard −5 K, mix ceiling −1.5 dBFS. The performer monitor (`PERFOR
 |---|---|
 | AUTOZOOM (framing) | **off** = `framing: 'follow'` (24 Nov evening: "head to chest, kept so when the camera moves" — the frame holds the singer head to chest, centred, and re-frames with one glide when they or the camera have moved beyond the seat's margins; never a push-in). On = `'voice'`: the same, plus a close-up on the face while singing. Every save went to off once on 24 Nov morning (`autozoomV1`, then `'still'`), and every `'still'` save went to `'follow'` once in the evening (`autozoomV2`); a switch turned on stays on. `'still'` (framed once, left alone, the wide `STILL` margins) remains a valid value an older save may hold; nothing sets it any more. One switch, the same in Settings → Camera, the Studio's Camera & zoom sheet and the meet's My picture drawer. |
 | Camera health | a camera whose pixels stand exactly still for 3 s (`PIXELS_STILL_AFTER`, the same frame three times over at least), whose frames stop for 5 s (`FROZEN_AFTER`; not fewer: a device straining presents frames late and in bursts) or whose model measurement is identical for 15 s (`STILL_AFTER`) is frozen; restarted by itself at most once in 15 s (`AUTO_RESTART_EVERY_MS`), the camera alone — the microphone, the recorder and the song untouched (capture.ts `closeCamera` / `openCameraKeepingMic` / `restartCamera`; the camera button goes the same way: on iOS the video tracks alone are stopped and the camera alone is asked for again, the pair re-captured only if the microphone did not survive it) |
-| Performer image size | 24 Nov: a fifth bigger in every stage mode (`SHOW_SCALE` 1.44, `SOLO_SCALE` ×1.5 of it, `STAGE_SLOT_FRAC` 0.6 for one singer); the crown 5 % down the saved take's frame, 8 % down the show's — the singer from the crown to the chest |
+| Performer image size | 24 Nov: a fifth bigger in every stage mode (`SHOW_SCALE` 1.44, `STAGE_SLOT_FRAC` 0.6 for one singer); the crown 8 % down the show's frame. **10 Dec: `SOLO_SCALE` 1.5 → 1.25 and the saved take's crown 5 → 8 %** (the owner's "the full head and chest"): the head about 40 % of the saved picture, the chest at the bottom (unit tests: the crown at 8 %, the chin 42–50 % down a 720 frame; the e2e: ×1.25 of the live strip) |
+| Camera request | **10 Dec: 4:3** — 1440×1080 on a computer, 960×720 on a phone (`cameraSize`, was 1920×1080 / 1280×720): a phone's or tablet's 4:3 sensor asked for 16:9 gives its middle with the top and bottom cut — the crown, on a camera that sits low (the owner's 24 Nov and 9 Dec recordings); a 16:9 webcam asked for 4:3 keeps all its rows. The stage frame crops its 3:4 picture from the camera's |
+| Camera note | the feed's word on the camera (`framing.ts cameraNote`): 'close' (sit back — the frame reaches well past the picture, ≥ 1.3 frames), 'far' (come closer, ≤ 0.4), **'top' (10 Dec: tilt the camera up — the head's top within 1.5 % of the picture's top edge; no frame can show what the camera does not see)**; shown as a chip on the Studio's stage bar (`[data-cam-note]`) and in the meet's stage notices |
 | Row order | the first singer in the middle, the others to the right and left in turn (`rowOrder`) — offline joins and live meets alike |
 | Picture | cut-out (the virtual stage); **NONE — my camera as it is** is a valid background choice (`backgroundId: 'none'`, picture 'camera') |
 | Background | the first built-in picture (`mytestbg1`); the choice is saved (`appSettings.backgroundId`: a built-in's id, `none`, or an upload's `mybg:<store id>`). 24 Nov evening: the Backgrounds folder (Drive › SingersVoice › Backgrounds, or this device) is the record — the 37 built-in pictures copied in once per account (`svStock`), uploads from the device (scaled to ≤ 1920 px, WebP/JPEG), Select → Delete (an upload to the Drive bin; a built-in hidden on the account: `hiddenBackgrounds`, synced with the app settings, and its copy binned) and Restore built-in backgrounds. A live meet's shared stage names built-in pictures only (every device has them). |
 | Camera | on, facing user; device choices saved (`cameraDeviceId`, `audioInputId`) |
 | Text size (Display) | 1× (1.3 / 1.6 / 2 offered; every screen must fit a 320 px phone at 2×) |
-| Studio saved take stage | 'solo' (the singer 1.5× the show stage's size, both a fifth bigger since 24 Nov); the live strip is the show stage |
+| Studio saved take stage | 'solo' (the singer 1.25× the show stage's size since 10 Dec — 1.5× from 24 Nov to 10 Dec); the live strip is the show stage, untouched. The live performer display (lyrics first) and the recording's framing are independent: the show's cut-out source frames the recording from the camera's full 4:3 picture, the strip is what the singer sees |
 
 ## Permissions
 

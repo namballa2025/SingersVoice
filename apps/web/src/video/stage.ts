@@ -86,11 +86,16 @@ const RISER_MAX = 0.4;
  * downward, to chest level"). The crown's place in a slot follows from the stage frame (framing.ts: the head's top
  * `headroom` into the frame) and the slot's own headroom.
  */
-const CROWN: Record<StageMode, number> = { show: 0.08, solo: 0.05, stage: 0 };
+const CROWN: Record<StageMode, number> = { show: 0.08, solo: 0.08, stage: 0 };
 /** 'show': the slots this tall against the picture when nothing limits them (24 Nov: a fifth taller than the 1.2 of before — the singer a fifth bigger). */
 const SHOW_SCALE = 1.44;
-/** 'solo': the slots this much taller than 'show' gives them — the singer half as big again. */
-const SOLO_SCALE = 1.5;
+/**
+ * 'solo': the slots this much taller than 'show' gives them. 1.5 from 24 Nov to 10 Dec (the singer half as big again: a
+ * medium close-up, the head half the picture — and the crown, on a camera that sits low, out of it); 1.25 since (the
+ * owner's 10 Dec "zoomed out sufficiently to include the singer's full head and chest"): the head about 40 % of the
+ * picture, the crown 8 % down, the chest at the bottom — the whole head and the chest, as on the show stage.
+ */
+const SOLO_SCALE = 1.25;
 /** 'stage' (the lyrics above): the slot's height against the picture by how many sing (24 Nov: a fifth taller than before). */
 const STAGE_SLOT_FRAC = (n: number): number => (n === 1 ? 0.6 : n === 2 ? 0.576 : n <= 4 ? 0.54 : n <= 6 ? 0.48 : 0.432);
 /**

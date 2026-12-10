@@ -116,6 +116,11 @@ export class BackingPlayer {
   }
 
   /** Start at `atCtxTime` (>= now) from `offsetMs`. Returns the context time used. */
+  /** When the sound starts (context time) for the play scheduled last: before it the song is cued, not heard. */
+  get startsAt(): number {
+    return this.startAt;
+  }
+
   play(atCtxTime: number, offsetMs = 0): number {
     if (!this.buffer) throw new Error('No track loaded');
     this.stop(false);

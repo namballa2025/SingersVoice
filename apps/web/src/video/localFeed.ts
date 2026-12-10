@@ -15,7 +15,7 @@
 import { AlphaPacker } from './alphaPack.ts';
 import { EXPOSURE_EVERY_MS, Exposure, isComputer, PACK_HEIGHT, PACK_WIDTH, personLuma } from './enhance.ts';
 import { FeedWorkerLink, feedWorkerSupported, type FeedMeta } from './feedWorker.ts';
-import { cropFactor, distanceNote, measureMask, plausibleHead, Seat, visiblePart, type Framing, type PersonMeasure, type Picture, type SeatState } from './framing.ts';
+import { cameraNote, cropFactor, measureMask, plausibleHead, Seat, visiblePart, type CameraNote, type Framing, type PersonMeasure, type Picture, type SeatState } from './framing.ts';
 import { PersonSegmenter, type SegmenterMode } from './segmenter.ts';
 import type { PerformerSource } from './stage.ts';
 import { FrameStillness, pageStillnessContext } from './stillness.ts';
@@ -132,8 +132,8 @@ export class LocalFeed {
    * reach well past the camera picture (sit back: the stage can only show what the camera sees);
    * 'far' — they are small in the picture (come closer); null — fine.
    */
-  note: 'close' | 'far' | null = null;
-  onNote: ((n: 'close' | 'far' | null) => void) | null = null;
+  note: CameraNote = null;
+  onNote: ((n: CameraNote) => void) | null = null;
   /**
    * The camera's health, watched: the track's own mute/ended events (iOS ends a capture when another
    * starts; a browser mutes one it interrupted) and the video's own frame callbacks — frames that
@@ -548,7 +548,7 @@ export class LocalFeed {
     this.lastHead = trusted && found && plausibleHead(found) ? found.head : null;
     this.seat.sample(this.lastHead, now);
     const t = this.seat.target;
-    const note = t ? distanceNote(cropFactor(t, H)) : null;
+    const note = cameraNote(this.lastHead, t ? cropFactor(t, H) : null);
     if (note !== this.note) {
       this.note = note;
       this.onNote?.(note);
@@ -656,6 +656,11 @@ export class LocalFeed {
   }
 
   /** Support / tests: the worker's canvases as they stand (null when the page runs the pipeline). */
+  /** Support / tests: the worker's responsiveness (how long it takes to get to a message) and its seat's voice clocks; null without a worker. */
+  ping(): Promise<{ queueMs: number; voice: unknown } | null> {
+    return this.link ? this.link.ping() : Promise.resolve(null);
+  }
+
   peek(): Promise<{ person: ImageBitmap; mask: ImageBitmap; framed: ImageBitmap; framedMask: ImageBitmap; about: Record<string, unknown> } | null> {
     return this.link ? this.link.peek() : Promise.resolve(null);
   }

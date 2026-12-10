@@ -5,11 +5,18 @@ hears is PERFORMER MODE; every saved or sent output is PUBLISH MODE through the 
 
 ## Offline takes (the Studio, `apps/web/src/portals/studio/Sing.tsx`)
 
-- A song from the singer's Tracks (Drive or device). Start → count-in (optional) → the song plays through
-  `BackingPlayer` (normalised to the publish track target; the singer's ears get it at their Backing level); the
-  mic goes through the VoxForge chain (`audio/voxforge.ts`); the take recorder keeps the vocal (`vocal.wav`,
-  48 kHz); the `ShowRecorder` ('solo' stage) films the stage and mixes the track + the voice through the
-  **mix bus** (PUBLISH MODE) into the saved video. The monitor (PERFORMER MODE) is a separate path.
+- A song from the singer's Tracks (Drive or device). Start → count-in (optional; 10 Dec: three clicks in the ears
+  1.2 s apart that the singer counts along with — the earphones' round trip measured and the recording's hold on the
+  track set from it before the music, `audio-modes.md`) → the song plays through `BackingPlayer` (normalised to the
+  publish track target; the singer's ears get it at their Backing level); the mic goes through the VoxForge chain
+  (`audio/voxforge.ts`); the take recorder keeps the vocal (`vocal.wav`, 48 kHz); the `ShowRecorder` ('solo' stage)
+  films the stage and mixes the track + the voice through the **mix bus** (PUBLISH MODE) into the saved video. The
+  monitor (PERFORMER MODE) is a separate path.
+- The saved file (10 Dec) starts `RECORD_LEAD_S` = 1 s before the kickstart — a moment of stage, never the count-in —
+  and the singer's voice enters its mix from `VOCAL_ARM_BEFORE_S` = 0.15 s before the song's first beat in the mix's
+  own time (the kickstart plus the track's hold); the saved vocal is silence before the same point (`finish`). The
+  clicks never reach the recording (they go to `master`); the stage shows "Say 3 · 2 · 1 with the clicks" and the
+  countdown counts them; a measured delay is told in a toast.
 - Review (24 Nov evening): Play mix / Pause plays the take through the same bus (`audio/takePlayback.ts`: a timeline of its
   own — `positionMs`, `seek`, `pause`, `resume`) — the review is the file; the seek bar moves anywhere, Back / Forward
   10 s, the show video kept on the take's timeline (`syncVideo`). **Save** (was Keep) files it in Drive › SingersVoice ›
@@ -23,11 +30,15 @@ hears is PERFORMER MODE; every saved or sent output is PUBLISH MODE through the 
 - The camera's health on the stage: a frozen camera (its pixels still for 3 s, `video/stillness.ts`) is restarted by
   itself within seconds — the camera alone; the microphone, the recorder and the song go on (studio e2e §5b measures it:
   found in ~5 s, restarted ~6 s after the freeze, one video-only capture, the vocal whole).
-- Sync: the recording holds the track back by the device's measured round trip (`audio/sync.ts`); after each take
-  the vocal is laid against the track and corrected when a clear lag is found.
+- Sync: the recording holds the track back by the device's measured round trip (`audio/sync.ts`: the count-in's
+  figure, else the sync check's or a take's, else the browser's); after each take the vocal is laid against the
+  track and corrected when a clear lag is found (`bleedOffset`, ±600 ms).
 - **Joins:** a solo performance can be shared; another singer opens it from the portal and adds their own video
   and vocal to the same song (video allowed for everyone offline); the share link is view-only.
 - The rotating SV logo sits top-right on every stored recording.
+- The recording's framing (10 Dec) is the show's cut-out source from the camera's full 4:3 picture ('solo': the singer
+  a quarter bigger than the show stage, the crown 8 % down, the chest at the bottom); the live strip the singer sees
+  (lyrics first) is its own stage and never changes with it.
 - Sound settings files and the singer's backgrounds: `defaults-and-preferences.md` (Save Sound Settings / Import Sound
   Settings / Share; the Backgrounds folder as the record, upload / select / delete / restore).
 

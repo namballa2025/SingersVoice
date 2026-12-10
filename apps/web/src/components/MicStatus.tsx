@@ -6,7 +6,56 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import type { AudioEngine } from '../audio/engine.ts';
+import { deviceMicInstead, listMics, type MicChoice } from '../lib/mics.ts';
+import { toast } from '../lib/toast.ts';
 import { appSettings, audioSettings, updateApp, updateAudio } from '../state/settings.ts';
+
+/**
+ * The phone-call microphone notice (10 Dec), on the stage where the singer can act on it: a Bluetooth headset in
+ * hands-free mode gives a 7 kHz microphone 300–500 ms behind — thin, harsh, late in every recording (the owner's
+ * 9 Dec recording). Heard by the engine (its bandwidth) or told by the browser (its sample rate). One plain button:
+ * the device's own microphone instead, when the browser lists one (the earphones stay on for listening); else the
+ * Sound sheet, where every microphone is listed. Nothing while the microphone is a real one.
+ */
+export function PhoneMicNotice(props: { engine: AudioEngine | null; onPicked: () => void; /** Opens the Sound sheet (every microphone listed); omitted where the list is right beside the notice. */ onOpenSound?: () => void }) {
+  const info = props.engine?.inputInfo.value ?? null;
+  const band = props.engine?.inputBand.value ?? 'unknown';
+  const [other, setOther] = useState<MicChoice | null | undefined>(undefined);
+  const phone = Boolean(info && (info.narrowband || band === 'phone'));
+  useEffect(() => {
+    if (!phone || !info) return;
+    let on = true;
+    void listMics().then((mics) => on && setOther(deviceMicInstead(mics, info.label)));
+    return () => {
+      on = false;
+    };
+  }, [phone, info?.label]);
+  if (!phone || !info) return null;
+  return (
+    <span class="chip warn" data-phone-mic={info.label} data-phone-mic-other={other?.label ?? ''}>
+      Phone-call microphone ({info.label || 'a Bluetooth headset'}): thin sound, about half a second behind.{' '}
+      {other ? (
+        <button
+          class="btn sm accent"
+          data-phone-mic-switch
+          onClick={() => {
+            updateApp({ audioInputId: other.deviceId });
+            toast(`Microphone: ${other.label || 'this device'} — the earphones stay on for listening`, 'ok', 5000);
+            props.onPicked();
+          }}
+        >
+          Use this device's microphone
+        </button>
+      ) : props.onOpenSound ? (
+        <button class="btn sm accent" data-phone-mic-pick onClick={props.onOpenSound}>
+          Pick another microphone
+        </button>
+      ) : (
+        <span class="small">— pick another microphone below.</span>
+      )}
+    </span>
+  );
+}
 
 /** The instrument's level, in plain steps. */
 export const INSTRUMENT_LEVELS = [-12, -9, -6, -3, 0, 3, 6, 9, 12];

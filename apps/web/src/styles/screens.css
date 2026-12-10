@@ -344,6 +344,10 @@
 .stagebar:empty {
   padding: 0;
 }
+/* A chip with a button in it (the phone-call microphone's "Use this device's microphone", 10 Dec) takes the tap; the rest of the bar stays see-through to the stage. */
+.stagebar .chip button {
+  pointer-events: auto;
+}
 /* The strip's status chips: one line; the diagnostics (the mix, the timing) stay out of a phone's way. */
 .sing .stagebar .chip.faint {
   display: none;

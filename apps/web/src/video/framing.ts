@@ -264,11 +264,28 @@ export function stageCrop(srcW: number, srcH: number, head: PersonBox): FrameRec
 /** How far the stage frame brings a singer back (>1: the crop is bigger than the camera frame) or up (<1). */
 export const cropFactor = (r: FrameRect, srcH: number): number => r.sh / Math.max(1, srcH);
 
+/**
+ * What a singer should do about their camera: 'close' — sit back (the stage frame had to reach well past the camera
+ * picture); 'far' — come closer (they are small in it); 'top' — tilt the camera up (the top of their head is out of the
+ * camera's picture: no frame can show what the camera does not see — the owner's recordings of 24 Nov and 9 Dec, the
+ * crown cut at the camera's top edge); null — fine.
+ */
+export type CameraNote = 'close' | 'far' | 'top' | null;
+
+/** The head's top this close to the camera frame's top edge (fraction of the frame) is a head the camera cuts. */
+export const HEAD_AT_TOP = 0.015;
+
 /** What a singer should do about their distance to the camera, from the frame's crop factor — or nothing. */
-export function distanceNote(factor: number): 'close' | 'far' | null {
+export function distanceNote(factor: number): CameraNote {
   if (factor >= STAGE_FRAME.tooClose) return 'close';
   if (factor <= STAGE_FRAME.tooFar) return 'far';
   return null;
+}
+
+/** The camera note for a measured head and the seat's frame: a head the camera cuts first, then the distance. */
+export function cameraNote(head: PersonBox | null, factor: number | null): CameraNote {
+  if (head && head.y <= HEAD_AT_TOP) return 'top';
+  return factor === null ? null : distanceNote(factor);
 }
 
 /**
@@ -431,10 +448,12 @@ export class Seat {
    * How loud the singer is now (0..1 of the meter), told whenever the meter moves while the microphone is open:
    * past `on` for `onMs` they are singing; under `off` for `holdMs` they have stopped. A level in between changes
    * nothing — a phrase sung softly keeps the close-up, a breath never lets it go. The clocks run on their own
-   * (`settle`): a meter that reads 0 and stays there is told once, and the hold still runs out.
+   * (`settle`): a meter that reads 0 and stays there is told once, and the hold still runs out. `now` is when the
+   * level was read — on this clock, and never later than the one before (a backlog read in one go keeps its order).
    */
   voice(level: number, now = performance.now()): void {
     const l = Math.max(0, Math.min(1, level));
+    if (now < this.voiceAt) now = this.voiceAt;
     this.voiceAt = now;
     if (l >= VOICE_ZOOM.on) {
       this.quietSince = 0;
@@ -472,6 +491,12 @@ export class Seat {
   heardAt(now = performance.now()): boolean {
     this.settle(now);
     return this.singing;
+  }
+
+  /** The voice's clocks and the zoom as they stand (support, the e2e: the worker's seat through `peek`). */
+  voiceState(now = performance.now()): { singing: boolean; loudForMs: number; quietForMs: number; voiceAgoMs: number; zoomNow: number; zoomTo: number } {
+    this.settle(now);
+    return { singing: this.singing, loudForMs: this.loudSince ? Math.round(now - this.loudSince) : 0, quietForMs: this.quietSince ? Math.round(now - this.quietSince) : 0, voiceAgoMs: this.voiceAt ? Math.round(now - this.voiceAt) : -1, zoomNow: +this.zoomNow.toFixed(3), zoomTo: this.zoomTo };
   }
 
   /** The zoom the voice asks for: the close-up while the singer is heard (the framing 'voice', a frame held, the meter alive), the held frame otherwise. */

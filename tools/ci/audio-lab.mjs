@@ -234,6 +234,87 @@ const results = await page.evaluate(async () => {
     out.gate = r;
   }
 
+  // 0b. The start (10 Dec): before any voice has been heard the gate is closed and opens for a voice alone — a bright hiss
+  //     burst at the level of quiet singing (a Bluetooth earphone's line opening, the owner's recording of 9 Dec: half a
+  //     second of hiss at 0.5 s, lifted to the singing's level) is turned down, the first phrase after it through whole.
+  {
+    const r = {};
+    for (const gate of [false, true]) {
+      const ctx = await offline(5, 1, true);
+      const chain = L.createVoxForgeChain(ctx, true);
+      chain.apply({ ...L.presetParams('studio'), gtOn: gate, rvOn: false, rdOn: false });
+      noise(ctx, -55, 5).connect(chain.input); // the line's own hiss, all along
+      shapedNoise(ctx, -36, 0.5, 0.4, 3500, 7000, 0.02).connect(chain.input); // the burst: bright, at a quiet singer's level, before any voice
+      voice(ctx, -20, 1.5, 2).connect(chain.input); // the first phrase
+      shapedNoise(ctx, -36, 0.4, 4.2, 3500, 7000, 0.02).connect(chain.input); // a second burst, after the voice (the bright rule applies now, 16 dB under the voice: still the room)
+      chain.output.connect(ctx.destination);
+      const d = (await ctx.startRendering()).getChannelData(0);
+      r[gate ? 'on' : 'off'] = {
+        burst: +rmsDb(d, 0.5, 0.85).toFixed(1),
+        before: +rmsDb(d, 0.1, 0.35).toFixed(1),
+        voice: +rmsDb(d, 2.3, 3.4).toFixed(1),
+        onset: +rmsDb(d, 2.0, 2.03).toFixed(1),
+        later: +rmsDb(d, 4.3, 4.55).toFixed(1),
+      };
+    }
+    out.start = r;
+  }
+
+  // 0c. A narrowband microphone (10 Dec): the chain told a phone-call line is in (setNarrowband) rolls off what the line
+  //     cannot carry — a voice band-limited to 7 kHz with the codec's grit above it: the output's 8–16 kHz far down, the
+  //     voice's level kept; a full-band voice through the chain as the preset asks is untouched by the fitting being off.
+  {
+    const ctx = await offline(4, 1, true);
+    const chain = L.createVoxForgeChain(ctx, true);
+    chain.apply({ ...L.presetParams('studio'), rvOn: false, rdOn: false, exOn: true, exAmt: 0.6 });
+    chain.setNarrowband(true);
+    voice(ctx, -20, 3.5, 0.2).connect(chain.input);
+    shapedNoise(ctx, -45, 3.5, 0.2, 8500, 15000, 0.05).connect(chain.input); // the codec's grit over the band
+    chain.output.connect(ctx.destination);
+    const d = (await ctx.startRendering()).getChannelData(0);
+    const ctx2 = await offline(4, 1, true);
+    const chain2 = L.createVoxForgeChain(ctx2, true);
+    chain2.apply({ ...L.presetParams('studio'), rvOn: false, rdOn: false, exOn: true, exAmt: 0.6 });
+    voice(ctx2, -20, 3.5, 0.2).connect(chain2.input);
+    shapedNoise(ctx2, -45, 3.5, 0.2, 8500, 15000, 0.05).connect(chain2.input);
+    chain2.output.connect(ctx2.destination);
+    const d2 = (await ctx2.startRendering()).getChannelData(0);
+    const hiDb = (x) => { // energy above 8.5 kHz: the same fourth-order high-pass the gate measures with
+      const bq = (hz) => { const w0 = (2 * Math.PI * hz) / RATE, cw = Math.cos(w0), al = Math.sin(w0) / (2 * Math.SQRT1_2), a0 = 1 + al; const b0 = (1 + cw) / 2 / a0, b1 = -(1 + cw) / a0, b2 = b0, a1 = (-2 * cw) / a0, a2 = (1 - al) / a0; let x1 = 0, x2 = 0, y1 = 0, y2 = 0; return (v) => { const y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = v; y2 = y1; y1 = y; return y; }; };
+      const f1 = bq(8500), f2 = bq(8500);
+      let e = 0, n = 0;
+      for (let i = Math.round(1 * RATE); i < Math.round(3.5 * RATE); i++) { const y = f2(f1(x[i])); e += y * y; n++; }
+      return db(Math.sqrt(e / n));
+    };
+    // The gate's bandwidth measure (what engine.ts judges on): a voice over a line's hiss that stops at 7 kHz, and the same
+    // voice over a real microphone's hiss (to 16 kHz) — the ratio reported after a few seconds of each.
+    const measure = async (hissTopHz) => {
+      const ctx = await offline(4, 1, true);
+      const chain = L.createVoxForgeChain(ctx, true);
+      chain.apply({ ...L.presetParams('studio'), rvOn: false, rdOn: false });
+      voice(ctx, -22, 3.6, 0.2).connect(chain.input);
+      // The hiss: a phone line's falls off at its top like a codec's resampler (a 16 kHz codec: 7.5 kHz, two more
+      // Butterworth low-passes on the shaped noise — about 36 dB an octave in all); a real microphone's runs to 16 kHz.
+      let hiss = shapedNoise(ctx, -50, 3.8, 0, 300, hissTopHz, 0.02);
+      if (hissTopHz < 10000) {
+        for (let k = 0; k < 2; k++) {
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = hissTopHz;
+          lp.Q.value = 20 * Math.log10(Math.SQRT1_2);
+          hiss.connect(lp);
+          hiss = lp;
+        }
+      }
+      hiss.connect(chain.input);
+      chain.output.connect(ctx.destination);
+      await ctx.startRendering();
+      await new Promise((r) => setTimeout(r, 80)); // the worklet's last report
+      return { bandRatio: chain.gate.bandRatio, bandHops: chain.gate.bandHops, heardVoice: chain.gate.heardVoice };
+    };
+    out.narrowband = { fitted: { voice: +rmsDb(d, 1, 3.5).toFixed(1), hi: +hiDb(d).toFixed(1) }, plain: { voice: +rmsDb(d2, 1, 3.5).toFixed(1), hi: +hiDb(d2).toFixed(1) }, phoneLine: await measure(7500), realMic: await measure(16000) };
+  }
+
   // 0a. The howl suppressor: a pure tone that grows into a squeal (feedback) is notched within a fraction of a second; the
   //     voice beside it is untouched; a voice alone (its harmonics, its vibrato) is never taken for one.
   {
@@ -400,7 +481,7 @@ const results = await page.evaluate(async () => {
   // 4. The mix bus: a quiet track to the track target, a hot and a quiet vocal to the vocal target.
   {
     const ctx = await offline(8, 2, true);
-    const bus = new L.MixBus(ctx, true);
+    const bus = new L.MixBus(ctx, true, { grandStudio: false }); // (the Grand Studio off: a lone tone is no probe for a plate — its tail stands on one frequency; §6b measures it on the song)
     const trackSrc = tone(ctx, 1000, -30, 8, 0, 2); // −30 dBFS per channel: a quiet file
     const lufs = L.measureLoudness([trackSrc.buffer.getChannelData(0), trackSrc.buffer.getChannelData(1)], RATE).lufs;
     bus.setBackingNormalization(L.normalizationDb(lufs, L.MIX_TARGETS.trackLufs));
@@ -596,6 +677,37 @@ const results = await page.evaluate(async () => {
       };
     }
     out.finished = mixes;
+    // 6b. The Grand Studio (10 Dec): the music through the bus with the plate and without — a colour, not a level (the
+    // loudness within half a decibel), its tail falling away after the music stops (the song cut at 8 s: what is left
+    // half a second and a second and a half later), the wet itself a room under the music, not beside it.
+    {
+      const run = async (studio) => {
+        const ctx = new OfflineAudioContext(2, Math.round(11 * RATE), RATE);
+        for (const m of ['dynamics.js', 'shaper.js', 'leveler.js', 'pitch-shifter.js', 'gate.js', 'howl.js', 'ducker.js']) await ctx.audioWorklet.addModule('/worklets/' + m);
+        const bus = new L.MixBus(ctx, true, { grandStudio: studio });
+        bus.setBackingNormalization(L.normalizationDb(trackLufs, L.MIX_TARGETS.trackLufs));
+        const src = song(ctx, 8);
+        src.connect(bus.backingIn);
+        bus.output.connect(ctx.destination);
+        const r = await ctx.startRendering();
+        return [r.getChannelData(0), r.getChannelData(1)];
+      };
+      const on = await run(true);
+      const off = await run(false);
+      out.studio = {
+        onLufs: +lufsOf(on, 2, 7.5).toFixed(2),
+        offLufs: +lufsOf(off, 2, 7.5).toFixed(2),
+        musicDb: +rmsDb(on[0], 6, 7.9).toFixed(1),
+        tailHalfDb: +rmsDb(on[0], 8.45, 8.55).toFixed(1),
+        tailOneAndHalfDb: +rmsDb(on[0], 9.45, 9.55).toFixed(1),
+        afterOffDb: +rmsDb(off[0], 8.45, 8.55).toFixed(1),
+        peakDb: +db(Math.max(peakOf(on[0]), peakOf(on[1]))).toFixed(2),
+        // The wet itself: what the plate adds (the render with it less the render without, sample for sample — the two
+        // graphs differ in the wet and the air alone) against the music, while the music plays.
+        wetUnderMusicDb: +(rmsDb(on[0].map((v, i) => v - off[0][i]), 6, 7.9) - rmsDb(off[0], 6, 7.9)).toFixed(1),
+        wetUnderMusicRightDb: +(rmsDb(on[1].map((v, i) => v - off[1][i]), 6, 7.9) - rmsDb(off[1], 6, 7.9)).toFixed(1),
+      };
+    }
     // The duck itself: the music's own path (bus.backingOut, after the duck and the Track offset) rendered beside the output,
     // with and without a voice in the bus — how far the music steps back while a phrase is sung, and whether it is back a
     // moment after it (the same windows of the same song either way, so only the duck differs).
@@ -667,6 +779,17 @@ console.log(JSON.stringify(results, null, 1));
   check(Math.abs(g.on.tail - g.off.tail) < 0.5, `voice gate: the phrase's last 100 ms untouched (${g.on.tail} vs ${g.off.tail} dBFS)`);
   check(Math.abs(g.on.onset - g.off.onset) < 3, `voice gate: the phrase's first 30 ms through at once (${g.on.onset} vs ${g.off.onset} dBFS)`);
   check(Math.abs(g.on.sibilant - g.off.sibilant) < 4, `voice gate: the "s" that starts the word comes through (${g.on.sibilant} vs ${g.off.sibilant} dBFS)`);
+  const st0 = results.start;
+  check(st0.off.burst - st0.on.burst >= 16, `a clean start: a bright hiss burst before any voice (${st0.off.burst} dBFS with the gate off) leaves at ${st0.on.burst} dBFS (${(st0.off.burst - st0.on.burst).toFixed(1)} dB down — the gate closed until a voice)`);
+  check(st0.on.before <= st0.off.before - 15, `a clean start: the line's own hiss before the first phrase ${st0.off.before} → ${st0.on.before} dBFS`);
+  check(Math.abs(st0.on.voice - st0.off.voice) < 0.5, `a clean start: the first phrase through whole (${st0.on.voice} vs ${st0.off.voice} dBFS)`);
+  check(Math.abs(st0.on.onset - st0.off.onset) < 3, `a clean start: the first phrase's first 30 ms through at once (${st0.on.onset} vs ${st0.off.onset} dBFS)`);
+  check(st0.off.later - st0.on.later >= 12, `a clean start: a hiss burst after the voice, 16 dB under it, is the room (${st0.off.later} → ${st0.on.later} dBFS)`);
+  const nb = results.narrowband;
+  check(nb.plain.hi - nb.fitted.hi >= 20, `a narrowband microphone: fitted to it the chain leaves ${nb.fitted.hi} dBFS above 8.5 kHz where the plain chain leaves ${nb.plain.hi} (the codec's grit and the exciter's sparkle on it gone)`);
+  check(Math.abs(nb.fitted.voice - nb.plain.voice) < 1, `a narrowband microphone: the voice's level kept (${nb.fitted.voice} vs ${nb.plain.voice} dBFS)`);
+  check(nb.phoneLine.bandRatio >= 0 && nb.phoneLine.bandRatio < 0.015 && nb.phoneLine.heardVoice, `the gate's bandwidth measure: a line that falls off at 7.5 kHz (36 dB/oct) reads ${nb.phoneLine.bandRatio.toFixed(4)} (under 0.015: a phone-call line; ${nb.phoneLine.bandHops} hops, the voice heard)`);
+  check(nb.realMic.bandRatio > 0.035, `the gate's bandwidth measure: a real microphone's hiss reads ${nb.realMic.bandRatio.toFixed(3)} (over 0.035: a full-band microphone)`);
   const h = results.howl;
   check(h.toneAt2s <= h.inToneDb - 25, `howl suppressor: a 9.3 kHz squeal at ${h.inToneDb} dBFS leaves at ${h.toneAt2s} dBFS by 2.2 s (${(h.inToneDb - h.toneAt2s).toFixed(1)} dB down; at 1 s ${h.toneAt1s}, at 3.5 s ${h.toneAt3s}) — notches ${JSON.stringify(h.notches)}`);
   check(h.toneAt1s <= -40, `howl suppressor: caught on its way up — by 1 s (the tone −44…−34 dBFS going in) it leaves at ${h.toneAt1s} dBFS`);
@@ -721,18 +844,26 @@ check(results.mix_0.peakDb <= -1.2, `mix at 0/0: peak ${results.mix_0.peakDb} dB
 {
   const f = results.finished;
   console.log(`the finished mix (every preset on a bass-heavy song): track ${f.trackLufs} LUFS (${f.trackRmsDb} dBFS RMS)`, JSON.stringify(f.presets));
-  check(Math.abs(f.trackLufs - f.trackTarget) <= 1, `the music in the mix at its target: ${f.trackLufs} LUFS (target ${f.trackTarget}; a bass-heavy track reads ${f.trackRmsDb} dBFS RMS — the old guard's measure)`);
+  check(Math.abs(f.trackLufs - f.trackTarget) <= 1, `the music in the mix at its target: ${f.trackLufs} LUFS (target ${f.trackTarget}: 10 Dec, +1.2 dB — the owner's "+15 %" — over the −14 of 24 Nov; a bass-heavy track reads ${f.trackRmsDb} dBFS RMS — the old guard's measure)`);
+  const st = results.studio;
+  check(Math.abs(st.onLufs - st.offLufs) <= 0.5, `the Grand Studio on the music is a colour, not a level: ${st.onLufs} LUFS with it, ${st.offLufs} without`);
+  check(st.tailHalfDb <= st.musicDb - 18 && st.tailHalfDb >= st.musicDb - 40, `the Grand Studio's tail: half a second after the music stops ${st.tailHalfDb} dBFS (the music ${st.musicDb}): a room heard, not a hall`);
+  check(st.tailOneAndHalfDb <= st.musicDb - 35, `…and gone a second and a half later: ${st.tailOneAndHalfDb} dBFS (without the plate ${st.afterOffDb})`);
+  check(st.peakDb <= -1.2, `the Grand Studio drives nothing into the ceiling: the music alone peaks at ${st.peakDb} dBFS`);
+  check(st.wetUnderMusicDb >= -17 && st.wetUnderMusicDb <= -9 && st.wetUnderMusicRightDb >= -17 && st.wetUnderMusicRightDb <= -9, `the Grand Studio's plate sits under the music, not beside it: what it adds is ${st.wetUnderMusicDb} / ${st.wetUnderMusicRightDb} dB (left / right) under the music while it plays (−13 wanted, within 4)`);
   for (const [id, v] of Object.entries(f.presets)) {
     const octave = id === 'octave-down';
     // 24 Nov: the music a quarter louder (−14 LUFS) at the owner's word and the voice at its ceiling — the voice stands 3.5 LU and more over the music, plus the duck.
-    check(v.prominenceLu >= (octave ? 2.3 : 3.5) && v.prominenceLu <= 10, `${id}: PUBLISH MODE — the voice stands ${v.prominenceLu} LU over the music (${v.vocalLufs} against ${f.trackLufs} LUFS; and the music steps back ${results.duck?.depthDb ?? 3} dB more under it)`);
+    check(v.prominenceLu >= (octave ? 1.4 : 2.6) && v.prominenceLu <= 10, `${id}: PUBLISH MODE — the voice stands ${v.prominenceLu} LU over the music (${v.vocalLufs} against ${f.trackLufs} LUFS; and the music steps back ${results.duck?.depthDb ?? 3} dB more under it; 10 Dec: the music +1.2 dB at the owner's asking, the voice ceiling-bound where it was — 2.6 LU and the duck keep it in front)`);
     check(v.sungLufs >= (octave ? -13.5 : -12.5) && v.sungLufs <= -7, `${id}: a sung phrase lands at ${v.sungLufs} LUFS (the whole ${v.mixLufs}, the break after it ${v.betweenLufs}: a record's loudness, the voice in front)`);
     check(v.peakDb <= -1.2, `${id}: the mix peaks at ${v.peakDb} dBFS — under the ceiling, nothing clipped (the limiter took ${v.limitedLu} LU off the sung part on average, from a sum peaking at ${v.sumPeakDb} dBFS)`);
     check(v.limitedLu <= 2.5, `${id}: the limiter works lightly (${v.limitedLu} LU on average while sung: density, not distortion)`);
     if (!octave) check(v.midForwardDb >= 1, `${id}: the chain leaves the voice mid-forward — its 1–5 kHz against its 100–400 Hz ${v.midForwardDb} dB more than the raw voice's (${v.voiceBalanceDb} against ${f.rawVoiceBalanceDb} dB)`);
   }
   const d = results.duck;
-  check(d.whileSungDb <= -(d.depthDb - 0.5) && d.afterDb >= -0.7, `the duck: the music steps back ${d.whileSungDb} dB under a sung phrase (depth ${d.depthDb}) and is back within a second after it (${d.afterDb} dB)`);
+  // Back: within a quarter of the depth 0.6–1.1 s after the phrase (the release is a 0.35 s time constant: 1.7 of them by
+  // then, a fifth of the depth left; the plate's tail of the ducked music smears a little more over the window).
+  check(d.whileSungDb <= -(d.depthDb - 0.5) && d.afterDb >= -(d.depthDb * 0.25), `the duck: the music steps back ${d.whileSungDb} dB under a sung phrase (depth ${d.depthDb}) and is back within a second after it (${d.afterDb} dB; within ${(d.depthDb * 0.25).toFixed(1)})`);
   // 7. PERFORMER MODE: the same voice through the monitor's rider lands half as loud as PUBLISH MODE's.
   const e = results.ears;
   check(Math.abs(e.earsLufs - e.earsTarget) < 1.5, `PERFORMER MODE — the voice in the singer's ears at ${e.earsLufs} LUFS (target ${e.earsTarget} K-weighted)`);

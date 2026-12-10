@@ -33,6 +33,14 @@ export const SHOW_HEIGHT = showSize().height;
 export const SHOW_FPS = showSize().fps;
 /** How far behind the shared clock the other singers' video and vocals arrive: the local sources are held back to meet them. */
 export const VOCAL_LAG_MS = 250;
+/** The show's recorder starts this long before the kickstart (s): a moment of stage before the music, never the whole count-in (10 Dec). */
+export const RECORD_LEAD_S = 1;
+/**
+ * This singer's own voice enters the mix from this long before the song's first beat (s, in the mix's time — the
+ * track's hold included): a breath taken on the beat is in, the count-in is not (10 Dec; `armVocalAt`). The saved
+ * vocal is silence before the same point (Sing.tsx `finish`).
+ */
+export const VOCAL_ARM_BEFORE_S = 0.15;
 
 export interface ShowRecording {
   video: Blob;
@@ -142,7 +150,7 @@ export class ShowRecorder {
   private bgVideo: HTMLVideoElement | null = null;
   /** Remote vocals: each one feeds the mix (and a muted element, which some browsers need before a remote stream flows into WebAudio). */
   private vocals = new Map<string, { stream: MediaStream; el: HTMLAudioElement; node: MediaStreamAudioSourceNode | null }>();
-  private audio: { ctx: AudioContext; dest: MediaStreamAudioDestinationNode; bus: MixBus; localTrack: DelayNode; localVocal: DelayNode; taps: { node: AudioNode; to: AudioNode }[] } | null = null;
+  private audio: { ctx: AudioContext; dest: MediaStreamAudioDestinationNode; bus: MixBus; localTrack: DelayNode; localVocal: DelayNode; vocalArm: GainNode; taps: { node: AudioNode; to: AudioNode }[] } | null = null;
   /** The host's device: the mix goes out to the audience in one-second batches, to this (the meet's mix route and this device's resume token; null elsewhere). */
   broadcast: (() => MixTarget | null) | null = null;
   /** Whether anybody is listening to the mix right now (the service's word): no listener, no encoding, nothing sent. */
@@ -415,14 +423,14 @@ export class ShowRecorder {
 
   /**
    * Start drawing now (if not already — the picture may be running for the film of the meet) and
-   * recording now too, ahead of `atCtxTime` (the song's kickstart on the engine's clock): a recorder
-   * takes a moment to start, and one started at the kickstart loses the first beat to it — so it
-   * starts at once, the few seconds of stage before the music go in, and the first frame's clock
-   * (`startCtxTime`, before the kickstart) gives the show's exact place on the song, as the vocal
-   * recorder's does for the voice.
+   * recording `RECORD_LEAD_S` ahead of `atCtxTime` (the song's kickstart on the engine's clock): a
+   * recorder takes a moment to start, and one started at the kickstart loses the first beat to it —
+   * so it starts a second early, a moment of stage before the music goes in, and the first frame's
+   * clock (`startCtxTime`, before the kickstart) gives the show's exact place on the song, as the
+   * vocal recorder's does for the voice. (Until 10 Dec it started at the tap, and the whole count-in —
+   * three seconds of stage, the microphone's noises, the singer counting — opened every saved file.)
    */
   start(engine: AudioEngine, atCtxTime: number): void {
-    void atCtxTime; // the kickstart is still the song's origin for the offsets; the recording need not wait for it
     if (this.mr) return; // a song is being recorded already
     this.engine = engine;
     this.buildAudio(engine);
@@ -449,6 +457,7 @@ export class ShowRecorder {
     this.mr = mr;
     const cut = this.cutoutSource ? this.startCutout(engine) : null;
     clearTimeout(this.startTimer);
+    const inMs = Math.max(0, (atCtxTime - RECORD_LEAD_S - engine.ctx.currentTime) * 1000);
     this.startTimer = setTimeout(() => {
       try {
         if (mr.state === 'inactive') mr.start(1000);
@@ -460,7 +469,58 @@ export class ShowRecorder {
       } catch {
         this.dropCutout();
       }
-    }, 0);
+    }, inMs);
+  }
+
+  /** The kickstart this singer's voice is armed for (`armVocalAt`), or null: the arm is open all the time. */
+  private armT0: number | null = null;
+
+  /**
+   * This singer's own voice enters the mix only from the song's first beat (`VOCAL_ARM_BEFORE_S` before it, in the
+   * mix's own time: the kickstart `atCtxTime` plus the track's hold, since the voice and the track meet in the mix
+   * that much after the engine's clock): the count-in before a take — the singer counting with the clicks, the
+   * microphone's own noises as it opens — is never in the saved file (10 Dec). The Studio arms it for every take; a
+   * meet's stage never does (the stage talk is the film's). Set again by `refreshRoundTrip` (the hold changed).
+   */
+  armVocalAt(atCtxTime: number): void {
+    this.armT0 = atCtxTime;
+    this.scheduleArm();
+  }
+
+  private scheduleArm(): void {
+    const a = this.audio;
+    if (!a || this.armT0 === null) return;
+    const g = a.vocalArm.gain;
+    const now = a.ctx.currentTime;
+    const open = this.armT0 + a.localTrack.delayTime.value - VOCAL_ARM_BEFORE_S;
+    g.cancelScheduledValues(now);
+    if (open - 0.02 <= now) {
+      g.setValueAtTime(1, now);
+      return;
+    }
+    g.setValueAtTime(0, now);
+    g.setValueAtTime(0, open - 0.02);
+    g.linearRampToValueAtTime(1, open);
+  }
+
+  /**
+   * The track's hold in the mix read again from the engine's round trip (a count-in just measured it — engine.ts
+   * `countInClicks`): to be called before the music enters the mix, where a change in the delay is silent; while a
+   * song plays it would bend the sound, so it is refused then.
+   */
+  refreshRoundTrip(): boolean {
+    const a = this.audio;
+    if (!a || !this.engine) return false;
+    const p = this.engine.player;
+    if (p?.playing && p.startsAt <= a.ctx.currentTime + 0.02) return false; // the music is in the mix (or about to be): too late
+    a.localTrack.delayTime.setValueAtTime(this.lagMs / 1000 + this.engine.roundTripMs / 1000, a.ctx.currentTime);
+    this.scheduleArm(); // the voice's arm follows the hold
+    return true;
+  }
+
+  /** What the track in the mix is held back by right now (ms): the lag plus the round trip (tests). */
+  get trackHoldMs(): number {
+    return this.audio ? Math.round(this.audio.localTrack.delayTime.value * 1000) : 0;
   }
 
   /** The cut-out's recorder: the packed frame fed from `frame()` at the cut-out's own rate, started with the show's. */
@@ -631,6 +691,10 @@ export class ShowRecorder {
     localTrack.connect(bus.backingIn);
     const localVocal = ctx.createDelay(LAG_MAX_MS / 1000 + 1);
     localVocal.delayTime.value = lagS;
+    // My voice into the mix from the kickstart (armVocalAt); open all the time where nothing arms it (a meet's stage talk).
+    const vocalArm = ctx.createGain();
+    vocalArm.gain.value = 1;
+    localVocal.connect(vocalArm);
     const taps: { node: AudioNode; to: AudioNode }[] = [];
     const player = engine.player;
     if (player) {
@@ -641,8 +705,8 @@ export class ShowRecorder {
     const vocal = engine.voice;
     vocal.connect(localVocal);
     taps.push({ node: vocal, to: localVocal });
-    bus.addVocal('me', localVocal);
-    this.audio = { ctx, dest, bus, localTrack, localVocal, taps };
+    bus.addVocal('me', vocalArm);
+    this.audio = { ctx, dest, bus, localTrack, localVocal, vocalArm, taps };
     for (const [id, v] of this.vocals) this.plugVocal(id, v);
     // The audience hears this very mix: the host's device sends it out a second at a time (WebCodecs/Opus).
     if (this.broadcast) {
@@ -676,8 +740,10 @@ export class ShowRecorder {
     }
     a.localTrack.disconnect();
     a.localVocal.disconnect();
+    a.vocalArm.disconnect();
     a.bus.dispose();
     this.audio = null;
+    this.armT0 = null;
   }
 
   // ---- the picture: background, then the show compositor's transparent stage, then the brand's mark ----

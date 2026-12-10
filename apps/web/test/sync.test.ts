@@ -3,7 +3,7 @@
  * found from the envelopes; a sync check's clicks are timed in a recording; nothing is "found" in noise.
  */
 import { describe, expect, it } from 'vitest';
-import { bleedOffset, clicksHeard, envelope, envelopeLag, lagIsClear } from '../src/audio/sync.ts';
+import { bleedOffset, clicksHeard, countAlong, envelope, envelopeLag, lagIsClear } from '../src/audio/sync.ts';
 
 const RATE = 48000;
 /** A deterministic noise source. */
@@ -106,5 +106,76 @@ describe("the sync check's clicks", () => {
   it('hears nothing in a recording without clicks (headphones on), and nothing from one click alone', () => {
     expect(clicksHeard(recording([], 0), RATE, sent)).toBeNull();
     expect(clicksHeard(recording([400], 100), RATE, sent)).toBeNull();
+  });
+});
+
+describe('the count-along (the count-in answered)', () => {
+  /** A voiced "word": a 160 Hz harmonic tone with a 15 ms rise and a 180 ms body. */
+  function word(x: Float32Array, atMs: number, level = 0.25): void {
+    const a = Math.round((atMs / 1000) * RATE);
+    for (let i = 0; i < 0.18 * RATE && a + i < x.length; i++) {
+      const t = i / RATE;
+      const env = Math.min(1, i / (0.015 * RATE)) * (i > 0.15 * RATE ? 1 - (i - 0.15 * RATE) / (0.03 * RATE) : 1);
+      x[a + i]! += level * env * (Math.sin(2 * Math.PI * 160 * t) + 0.5 * Math.sin(2 * Math.PI * 320 * t) + 0.25 * Math.sin(2 * Math.PI * 480 * t));
+    }
+  }
+  function room(seconds: number, noise = 0.004, seed = 9): Float32Array {
+    const r = rng(seed);
+    const x = new Float32Array(Math.round(seconds * RATE));
+    for (let i = 0; i < x.length; i++) x[i] = noise * (r() * 2 - 1);
+    return x;
+  }
+  const sent = [300, 1500, 2700]; // three clicks 1.2 s apart, on the recording's clock
+
+  it('times the singer saying the numbers with the clicks: the round trip, to a few milliseconds', () => {
+    for (const lag of [60, 180, 420, 650]) {
+      const x = room(3.8);
+      for (const s of sent) word(x, s + lag);
+      const r = countAlong(x, RATE, sent);
+      expect(r.roundTripMs).not.toBeNull();
+      expect(Math.abs(r.roundTripMs! - lag)).toBeLessThanOrEqual(8);
+      expect(r.clicks.map((c) => c.busy)).toEqual([false, false, false]);
+    }
+  });
+
+  it('takes the answers that agree: one late word (a stumble) is left out, two agreeing count', () => {
+    const x = room(3.8);
+    word(x, sent[0]! + 200);
+    word(x, sent[1]! + 620); // late on "two"
+    word(x, sent[2]! + 210);
+    const r = countAlong(x, RATE, sent);
+    expect(r.roundTripMs).not.toBeNull();
+    expect(Math.abs(r.roundTripMs! - 205)).toBeLessThanOrEqual(10);
+  });
+
+  it('gives nothing for silence (earphones, no counting), for one word alone, or for words that agree on nothing', () => {
+    expect(countAlong(room(3.8), RATE, sent).roundTripMs).toBeNull();
+    const one = room(3.8);
+    word(one, sent[1]! + 150);
+    expect(countAlong(one, RATE, sent).roundTripMs).toBeNull();
+    const scatter = room(3.8);
+    word(scatter, sent[0]! + 100);
+    word(scatter, sent[1]! + 400);
+    word(scatter, sent[2]! + 700);
+    expect(countAlong(scatter, RATE, sent).roundTripMs).toBeNull();
+  });
+
+  it('reads nothing off a click the microphone was not quiet before (singing or talking through the count-in)', () => {
+    const x = room(3.8);
+    for (let t = 0; t < 3700; t += 120) word(x, t, 0.2); // a voice going on throughout
+    const r = countAlong(x, RATE, sent);
+    expect(r.roundTripMs).toBeNull();
+    expect(r.clicks.every((c) => c.busy)).toBe(true);
+  });
+
+  it('hears the clicks themselves on speakers (short 1 kHz ticks) as answers too', () => {
+    const x = room(3.8);
+    for (const s of sent) {
+      const a = Math.round(((s + 95) / 1000) * RATE);
+      for (let i = 0; i < 0.015 * RATE; i++) x[a + i]! += 0.3 * Math.sin((2 * Math.PI * 1000 * i) / RATE) * Math.min(1, i / 48);
+    }
+    const r = countAlong(x, RATE, sent);
+    expect(r.roundTripMs).not.toBeNull();
+    expect(Math.abs(r.roundTripMs! - 95)).toBeLessThanOrEqual(8);
   });
 });

@@ -13,7 +13,8 @@ import { useRoomStage, type RoomStage } from './roomStage.ts';
 import { SetListPanel } from './SetListPanel.tsx';
 import { effect, useSignal } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { getEngine, type AudioEngine } from '../../audio/engine.ts';
+import { COUNT_IN_LEAD_S, getEngine, type AudioEngine } from '../../audio/engine.ts';
+import { COUNT_ALONG } from '../../audio/sync.ts';
 import { MixPlayer, mixPlaySupported } from '../../audio/mixPlayer.ts';
 import { StageBackground, StageBackgroundChoice } from '../../components/BackgroundPicker.tsx';
 import { VirtualStage } from '../../components/VirtualStage.tsx';
@@ -42,7 +43,7 @@ import { appSettings, audioSettings, updateApp, updateAudio } from '../../state/
 import { Camera } from '../../video/camera.ts';
 import { openMicWithCamera, restartCamera, releaseMicAfterSong } from '../../video/capture.ts';
 import { filmSound, type MeetRecorder } from '../../video/meetRecorder.ts';
-import { LevelDot, MicStatus } from '../../components/MicStatus.tsx';
+import { LevelDot, MicStatus, PhoneMicNotice } from '../../components/MicStatus.tsx';
 import { SaveStatus } from '../../components/SaveStatus.tsx';
 import { NoticeCenter } from '../../components/NoticeCenter.tsx';
 import { useStageNotices } from './stageNotices.ts';
@@ -735,6 +736,7 @@ function Lobby(props: {
                     </button>
                   )}
                   {micOpen && <MicStatus engine={props.engine} onChange={() => void reopenMic(props.engine, props.camera)} />}
+                  {micOpen && <PhoneMicNotice engine={props.engine} onPicked={() => void reopenMic(props.engine, props.camera)} />}
                   {micOpen && !live && <span class="chip ok" data-talkback="1" title="Until the countdown, the singers on stage hear each other and the audience hears the stage; once the song runs, nobody on stage hears anyone else">Talk-back on · headphones recommended</span>}
                 </>
               ) : host || openStage ? (
@@ -1091,6 +1093,17 @@ function LiveStage(props: {
       player.play(t0, offsetMs);
       setStarted(true);
       props.onSinging(true);
+      // The count-in's clicks (10 Dec; engine.ts countInClicks): on a song started from the top with the count-in to spare
+      // (a start is cued 8 s ahead; a restart or a resume 3–4 s, without clicks), this singer counting along measures
+      // their round trip; the host's own mix takes it before the music (the film, the audience's mix), everyone's device
+      // remembers it and tells the others (the alignment plan of the next song — this song's plan is made already).
+      if (startIn >= COUNT_IN_LEAD_S + 0.3 && offsetMs === 0 && engine.micOpen.value)
+        void engine.countInClicks(t0).then((r) => {
+          if (r?.roundTripMs === null || r?.roundTripMs === undefined) return;
+          stage.show.refreshRoundTrip();
+          stage.mesh?.announceRoundTrip(engine.roundTripMs);
+          toast(`Your earphones' delay: ${r.roundTripMs} ms — the mix allows for it`, 'ok', 3500);
+        });
     } else if (player.playing && !pausedLocally.current) {
       // A jump while playing (a seek, a restart from the top): the song keeps playing and jumps at the cued
       // instant — the same instant on every device.
@@ -1119,7 +1132,8 @@ function LiveStage(props: {
     const tick = () => {
       const leftMs = localStart - Date.now();
       if (leftMs > 0) {
-        const n = Math.min(shown, Math.max(1, Math.ceil(leftMs / 1000)));
+        // The last 3 · 2 · 1 on the clicks (1.2 s apart, as in the Studio); the seconds before them.
+        const n = Math.min(shown, Math.max(1, leftMs <= COUNT_IN_LEAD_S * 1000 ? Math.ceil(leftMs / (COUNT_ALONG.spacingS * 1000)) : Math.ceil(leftMs / 1000)));
         shown = n;
         setCountdown(n);
       } else {
@@ -1268,6 +1282,12 @@ function LiveStage(props: {
             <span key={id} hidden data-still={id} />
           ))}
           {paused && <span class="chip warn">paused</span>}
+          {countdown !== null && engine.countIn.value && engine.countIn.value.result === null && (
+            <span class="chip ok" data-count-along>
+              Say 3 · 2 · 1 with the clicks — that times your earphones for the mix
+            </span>
+          )}
+          <PhoneMicNotice engine={engine} onPicked={() => void reopenMic(engine, camera)} onOpenSound={() => setFxOpen(true)} />
           <NoticeCenter open="below" />
           <SaveStatus compact />
         </section>

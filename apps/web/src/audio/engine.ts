@@ -3,6 +3,7 @@
  * (optional) monitor, and the backing-track player. Created on a user gesture (iOS requirement).
  */
 import { signal } from '@preact/signals';
+import { COUNT_ALONG, countAlong, type CountAlongResult } from './sync.ts';
 import type { VoxForgeParams } from '@singersvoice/protocol';
 import { hasAudioWorklet, isIOS } from '../lib/platform.ts';
 import { leveler, MONITOR_RIDER } from './mixBus.ts';
@@ -42,11 +43,32 @@ const VOICE_SILENT_READINGS = 30;
 
 /** Where the measured device round trip lives on this device. */
 const LATENCY_KEY = 'sv.audio.rtt';
+/** The bandwidth judgement (10 Dec): under this ratio the microphone is a phone line, over this a real microphone; after this many audible hops at least (about a second). */
+export const NARROWBAND_RATIO = 0.015;
+export const FULLBAND_RATIO = 0.035;
+const BAND_MIN_HOPS = 200;
+/** The count-in's recording is read this long before the kickstart: the last click's answer has had its window, the music has not entered the mix. */
+export const COUNT_IN_READ_BEFORE_S = 0.3;
+/** The count-in's lead (s): the clicks and the read, before the music (the Studio's and the meets' count-in run this long). */
+export const COUNT_IN_LEAD_S = COUNT_ALONG.clicks * COUNT_ALONG.spacingS;
+/** A click for the count-in: a short tick in the ears (1.2 kHz, 2 ms up, a 12 ms fall; −12 dBFS), soft enough never to startle, sharp enough to count to. */
+export function clickBuffer(ctx: BaseAudioContext): AudioBuffer {
+  const len = Math.round(0.03 * ctx.sampleRate);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    const t = i / ctx.sampleRate;
+    const env = Math.min(1, t / 0.002) * Math.exp(-t / 0.012);
+    d[i] = 0.25 * env * Math.sin(2 * Math.PI * 1200 * t);
+  }
+  return buf;
+}
 export interface MeasuredLatency {
   ms: number;
   /** The microphone it was measured with (its label), '' when unknown. */
   input: string;
-  how: 'sync-check' | 'take';
+  /** How: the sync check's clicks through the speakers, a take's phrasing laid against the track, or the count-in answered (10 Dec). */
+  how: 'sync-check' | 'take' | 'count-in';
   at: string;
 }
 export function readMeasuredLatency(): MeasuredLatency | null {
@@ -55,7 +77,7 @@ export function readMeasuredLatency(): MeasuredLatency | null {
     if (!raw) return null;
     const m = JSON.parse(raw) as Partial<MeasuredLatency>;
     if (typeof m.ms !== 'number' || !Number.isFinite(m.ms) || m.ms < 0 || m.ms > 1500) return null;
-    return { ms: m.ms, input: typeof m.input === 'string' ? m.input : '', how: m.how === 'take' ? 'take' : 'sync-check', at: typeof m.at === 'string' ? m.at : '' };
+    return { ms: m.ms, input: typeof m.input === 'string' ? m.input : '', how: m.how === 'take' || m.how === 'count-in' ? m.how : 'sync-check', at: typeof m.at === 'string' ? m.at : '' };
   } catch {
     return null;
   }
@@ -260,8 +282,98 @@ export class AudioEngine {
   }
 
   /** Remember the device's round trip as measured (ms), for the microphone in use: every later take and mix on this device uses it. */
-  rememberDeviceLatency(ms: number, how: 'sync-check' | 'take'): void {
+  rememberDeviceLatency(ms: number, how: MeasuredLatency['how']): void {
     writeMeasuredLatency({ ms: Math.round(ms), input: this.inputLabel.value, how, at: new Date().toISOString() });
+  }
+
+  /**
+   * The microphone's bandwidth as heard (10 Dec): 'phone' — a narrowband line (a Bluetooth headset in hands-free mode:
+   * nothing over 7 kHz), 'full' — a real microphone, 'unknown' until a second of sound has been heard. Judged on the
+   * gate's measure (gate.js `bandRatio`: energy above 11 kHz against energy above 2 kHz, eighth-order high-passes, the 90th percentile over six
+   * seconds): under NARROWBAND_RATIO it is a phone line, over FULLBAND_RATIO a real microphone (the microphone-only
+   * lead-in of the owner's Bluetooth recording of 9 Dec reads 0.006 by this measure, that of the wired 14 Nov one
+   * 0.12; the lab's codec-like line 0.0009, a microphone's hiss 0.4). The chain is fitted to it
+   * (voxforge.ts setNarrowband) and the stage says so; `inputInfo.narrowband` follows as well.
+   */
+  readonly inputBand = signal<'unknown' | 'full' | 'phone'>('unknown');
+  private judgeBandwidth(): void {
+    const g = this.chain?.gate;
+    if (!g || g.bandRatio < 0 || g.bandHops < BAND_MIN_HOPS) return;
+    const now = this.inputBand.value;
+    const next = g.bandRatio < NARROWBAND_RATIO ? 'phone' : g.bandRatio > FULLBAND_RATIO ? 'full' : now;
+    if (next === now) return;
+    this.inputBand.value = next;
+    this.chain?.setNarrowband(next === 'phone');
+    const info = this.inputInfo.value;
+    if (info) this.inputInfo.value = { ...info, narrowband: next === 'phone' || (info.sampleRate !== null && info.sampleRate < 32000) };
+  }
+
+  /** The last count-in on this device: when its clicks sounded (context time), what answered them, the round trip read off them (null: none). */
+  readonly countIn = signal<{ clicksAt: number[]; result: CountAlongResult | null } | null>(null);
+  private countInRec: { rec: PcmRecorder; sink: GainNode } | null = null;
+
+  /**
+   * The count-in before a song (10 Dec): `COUNT_ALONG.clicks` clicks into the singer's ears — never into the
+   * recording or the mix — `spacingS` apart, the last `spacingS` before `t0` (the song's kickstart on this
+   * context's clock); the microphone's own sound (before the chain) is recorded meanwhile and read `READ_BEFORE_S`
+   * before t0: what answered each click — the singer saying the numbers with the clicks, or on speakers the clicks
+   * themselves — gives the round trip (sync.ts `countAlong`): earphones out, singer, microphone in, measured with
+   * the earphones on, before a note has been sung, and kept for this device and microphone (`rememberDeviceLatency`)
+   * so the recording holds the track back by it before the music enters its mix. Resolves just before t0 with the
+   * result, or null when nothing could be measured (no microphone, no worklets, nobody counted, a loud room).
+   */
+  async countInClicks(t0: number): Promise<CountAlongResult | null> {
+    const ctx = this.ctx;
+    const clicksAt: number[] = [];
+    for (let k = COUNT_ALONG.clicks; k >= 1; k--) clicksAt.push(t0 - k * COUNT_ALONG.spacingS);
+    const buf = clickBuffer(ctx);
+    for (const at of clicksAt) {
+      if (at < ctx.currentTime) continue; // a late start: a click already due is dropped, not played late
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(this.master);
+      src.start(at);
+    }
+    this.countIn.value = { clicksAt, result: null };
+    if (!this.micSource || !this.workletAvailable) return null;
+    // The microphone before the chain, into a recorder of its own (kept alive by a silent sink), from now to just before t0.
+    this.endCountInRec();
+    const rec = new PcmRecorder(ctx);
+    const sink = ctx.createGain();
+    sink.gain.value = 0;
+    this.trim.connect(rec.node);
+    rec.node.connect(sink).connect(ctx.destination);
+    this.countInRec = { rec, sink };
+    const startAt = await rec.start();
+    const readAt = t0 - COUNT_IN_READ_BEFORE_S;
+    await new Promise<void>((r) => setTimeout(r, Math.max(0, (readAt - ctx.currentTime) * 1000)));
+    if (this.countInRec?.rec !== rec) return null; // another count-in (a restart) took over
+    let result: CountAlongResult | null = null;
+    try {
+      const take = await rec.stop();
+      const sentMs = clicksAt.map((at) => (at - startAt) * 1000);
+      result = countAlong(take.pcm, take.sampleRate, sentMs);
+    } catch {
+      result = null;
+    }
+    this.endCountInRec();
+    if (result?.roundTripMs !== null && result?.roundTripMs !== undefined) this.rememberDeviceLatency(result.roundTripMs, 'count-in');
+    this.countIn.value = { clicksAt, result };
+    return result;
+  }
+
+  private endCountInRec(): void {
+    const c = this.countInRec;
+    if (!c) return;
+    this.countInRec = null;
+    try {
+      this.trim.disconnect(c.rec.node);
+    } catch {
+      /* not connected */
+    }
+    if (c.rec.recording) void c.rec.stop().catch(() => undefined);
+    c.rec.dispose();
+    c.sink.disconnect();
   }
 
   /**
@@ -381,6 +493,9 @@ export class AudioEngine {
     this.micOpen.value = false;
     this.inputInfo.value = null;
     this.pitch.value = null;
+    // The next microphone is judged afresh (the chain's fitting stays until it is: the same microphone comes back most often).
+    this.inputBand.value = 'unknown';
+    this.chain?.resetInput();
   }
 
   /**
@@ -471,6 +586,7 @@ export class AudioEngine {
         if (v > peak) peak = v;
       }
       this.watchVoice(peak);
+      this.judgeBandwidth();
       if (!this.autoLevel) return;
       this.levelPeaks.push(peak);
       if (this.levelPeaks.length > 20) this.levelPeaks.shift();

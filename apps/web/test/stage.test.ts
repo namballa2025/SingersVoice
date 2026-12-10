@@ -59,19 +59,21 @@ describe('virtual stage layout — one straight row of equal slots, like perform
     expect(riserBand(1080, 10_000, 'show')).toBeCloseTo(1080 * 0.09, 5); // never slimmer than the names need
   });
 
-  it("solo mode (the Studio's saved performance): the singer half as big again as the show has them, the head still in the picture, a slim riser and no empty stage under them", () => {
+  it("solo mode (the Studio's saved performance): the singer a quarter bigger than the show has them, the whole head and the chest in the picture, a slim riser and no empty stage under them", () => {
     const [show] = layoutStage(1280, 720, 1, 'show') as [StageTile];
     const [solo] = layoutStage(1280, 720, 1, 'solo') as [StageTile];
-    expect(solo.h / show.h).toBeCloseTo(1.5, 5);
-    expect(solo.h).toBeCloseTo(720 * 1.44 * 1.5, 3); // 24 Nov: a fifth taller than before (the singer a fifth bigger)
+    expect(solo.h / show.h).toBeCloseTo(1.25, 5);
+    expect(solo.h).toBeCloseTo(720 * 1.44 * 1.25, 3); // 10 Dec: a quarter over the show's (was half: a medium close-up that cut the crown on a low camera)
     expect(solo.w / solo.h).toBeCloseTo(0.75, 5);
     expect(solo.x + solo.w / 2).toBeCloseTo(640, 5); // centred
-    expect(crownOf(solo)).toBeCloseTo(720 * 0.05, 3); // the crown 5 % down the picture (the slot's top above the edge): the singer from the crown…
+    expect(crownOf(solo)).toBeCloseTo(720 * 0.08, 3); // the crown 8 % down the picture (room over the head, as on the show stage): the singer from the crown…
     const chin = crownOf(solo) + solo.h * (1 - HEADROOM) * STAGE_FRAME.headHeight;
+    expect(chin / 720).toBeGreaterThan(0.42); // the head about 40 % of the picture (full head and chest: the owner's 10 Dec)
+    expect(chin / 720).toBeLessThan(0.5);
     expect(720 - riserBand(720, solo.h, 'solo') - chin).toBeGreaterThan(solo.h * (1 - HEADROOM) * STAGE_FRAME.headHeight * 0.85); // …to the chest: most of a head's height under the chin before the riser
     expect(chin).toBeLessThan(720 * 0.55); // the whole head within the upper half
     expect(riserBand(720, solo.h, 'solo')).toBeCloseTo(720 * 0.09, 5); // the slim band for the name — no wall, no empty stage
-    expect(fitPerson(solo, 720, 960, 'solo', 720).h).toBeGreaterThan(fitPerson(show, 720, 960, 'show', 720).h * 1.4); // the picture drawn bigger with it
+    expect(fitPerson(solo, 720, 960, 'solo', 720).h).toBeGreaterThan(fitPerson(show, 720, 960, 'show', 720).h * 1.2); // the picture drawn bigger with it
     // A full row (a join of many) is width-limited, as in show mode: the same row, standing on the riser.
     const tenShow = layoutStage(1280, 720, 10, 'show');
     const tenSolo = layoutStage(1280, 720, 10, 'solo');

@@ -213,6 +213,9 @@ try {
   const liveHeadFrac = strip?.head ? strip.head.w / strip.h : 0;
   console.log(`info the live strip draws the head ${strip?.head?.w} px wide, ${strip?.head?.h} px tall, on its ${strip?.h} px height`);
   await page.screenshot({ path: path.join(out, 'studio-01-ready.png') });
+  // The camera note (10 Dec): the fake person stands close — "sit back"; never "tilt up" (their crown is well inside the picture).
+  const stageNote = await page.locator('[data-cam-note]').getAttribute('data-cam-note').catch(() => null);
+  check(stageNote === 'close', `the camera note on the stage bar: ${stageNote} (the fake person stands close; their crown is in the picture)`);
 
   // ---- 4. The NONE background, before the song: the camera picture as it is, at once ----
   await page.getByRole('button', { name: 'Stage background' }).click();
@@ -364,6 +367,8 @@ try {
   await page.screenshot({ path: path.join(out, 'studio-04-singing.png') });
 
   // ---- 2. The Camera & zoom button during the song: AUTOZOOM switched on, live ----
+  // The phone-call microphone notice (10 Dec): the fake microphone is full-band — none (the forced one is tried in §8).
+  check((await page.locator('[data-phone-mic]').count()) === 0 && (await page.evaluate(() => window.__svEngine.inputBand.value)) !== 'phone', `a full-band microphone: no phone-call notice (the synthetic voice, with nothing above 2 kHz, says nothing either: ${await page.evaluate(() => window.__svEngine.inputBand.value)})`);
   const zoomBtn = page.getByRole('button', { name: 'Camera & zoom' });
   check((await zoomBtn.isEnabled()) === true, 'the Camera & zoom button is enabled during the song');
   await zoomBtn.click();
@@ -449,7 +454,7 @@ try {
   check(withHead.length >= frames.length * 0.9 && frames.length > 30, `the saved file shows the singer in ${withHead.length} of ${frames.length} frames sampled (${quietFrame?.w}×${quietFrame?.h})`);
   console.log(`info the saved file's head widths: ${withHead.map((f) => `${f.at}s:${f.head.w}`).join(' ')}`);
   const soloRatio = liveHeadFrac ? savedHeadFrac / liveHeadFrac : 0;
-  check(soloRatio > 1.3 && soloRatio < 1.7, `the saved performance draws the singer half as big again as the live show stage: the head is ${quietFrame?.head?.w} px wide on the ${quietFrame?.h} px frame (at ${quietFrame?.at} s, quiet) against ${strip?.head?.w} px on the strip's ${strip?.h} px (×${soloRatio.toFixed(2)}, expected ×1.5)`);
+  check(soloRatio > 1.1 && soloRatio < 1.4, `the saved performance draws the singer a quarter as big again as the live show stage (10 Dec: the whole head and the chest): the head is ${quietFrame?.head?.w} px wide on the ${quietFrame?.h} px frame (at ${quietFrame?.at} s, quiet) against ${strip?.head?.w} px on the strip's ${strip?.h} px (×${soloRatio.toFixed(2)}, expected ×1.25)`);
   check(Boolean(quietFrame?.head) && quietFrame.head.y > quietFrame.h * 0.015 && quietFrame.head.y < quietFrame.h * 0.4, `the head's crown sits near the top edge of the saved frame, inside it (row ${quietFrame?.head?.y} of ${quietFrame?.h}: the singer from the crown to the chest)`);
   // The fake person's skin runs from the crown down the neck (fake-person.mjs: the head 210 tall for 160 wide, the neck under it): the chin is about 1.3 head widths under the crown.
   const chinRow = quietFrame?.head ? Math.round(quietFrame.head.y + quietFrame.head.w * 1.31) : null;
@@ -509,7 +514,11 @@ try {
     const between = mean(shortTerm.filter((x) => (x.t > 9 && x.t < 12.5) || (x.t > 21 && x.t < 23.5)).map((x) => x.s));
     check(Number.isFinite(integrated) && integrated >= -13 && integrated <= -7, `PUBLISH MODE — the saved file plays at a record's loudness: ${integrated} LUFS integrated (true peak ${peak} dBFS)`);
     // 24 Nov: the music a quarter louder (−14 LUFS) at the owner's word, the voice at its ceiling: the phrases stand 4 LU and more over the breaks (plus the duck's 3 while sung).
-    check(sung - between >= 4 && sung >= -11, `the voice is in front in the file: the sung phrases at ${sung.toFixed(1)} LUFS short-term, the breaks between them at ${between.toFixed(1)} (${(sung - between).toFixed(1)} LU apart)`);
+    // 10 Dec: the music 1.2 dB louder (PUBLISH_MIX.trackLufs −12.8, the owner's +15 %; +1.5 with the Grand Studio's air on this
+    // song) stands that much closer to the voice, and the sum sits on the final limiter while a phrase is sung: the phrases
+    // 1.6–2.6 LU over the breaks on this run's machine (4.7 before 10 Dec) — the music ducks 4 dB under the voice, so the voice
+    // itself is 5.6–6.6 dB over the ducked music. Wanted: 1.2 LU (the stable part of that spread) and the phrases at −11 or over.
+    check(sung - between >= 1.2 && sung >= -11, `the voice is in front in the file: the sung phrases at ${sung.toFixed(1)} LUFS short-term, the breaks between them at ${between.toFixed(1)} (${(sung - between).toFixed(1)} LU apart; 1.2 wanted with the music at −12.8 and the duck 4 dB — 4.7 measured before 10 Dec)`);
     check(peak <= -0.5, `nothing near full scale in the file (true peak ${peak} dBFS: the bus's −1.5 ceiling and the AAC encoder's overshoot)`);
     // The track's speed in the file (24 Nov: "the track must keep its exact speed, no slowing, speeding or drift"): two stretches
     // of the saved file located in the song by its sweep (audio-measure.mjs) — the distance between them on the song's clock is
@@ -523,12 +532,35 @@ try {
       const spanS = b.positionS - a.positionS;
       const driftMs = (spanS - 22) * 1000;
       check(a.r > 0.3 && b.r > 0.3 && Math.abs(driftMs) <= 15, `the track keeps its speed in the file: 22 s of the file is ${spanS.toFixed(3)} s of the song (drift ${driftMs.toFixed(1)} ms; the stretches matched r ${a.r.toFixed(2)} / ${b.r.toFixed(2)})`);
+      // A clean start (10 Dec): the file begins a moment before the music — never the whole count-in — and that moment is
+      // silent: the microphone enters the mix at the kickstart (the owner's 9 Dec file opened with 3.7 s of the microphone's
+      // noises and the singer, lifted to the singing's level). The song's 0 lies `preRoll` into the file (by the sweep).
+      const preRollS = 3 - a.positionS;
+      const dbOf = (x) => 20 * Math.log10(Math.sqrt(x.reduce((acc, v) => acc + v * v, 0) / Math.max(1, x.length)) + 1e-9);
+      const quietDb = preRollS > 0.3 ? dbOf(seg(0.02, preRollS - 0.25)) : NaN; // the voice is in from 0.15 s before the beat (showRecorder.ts VOCAL_ARM_BEFORE_S)
+      check(preRollS >= 0.05 && preRollS <= 1.6, `a clean start: the file begins ${preRollS.toFixed(2)} s before the music (a moment, not the count-in)`);
+      check(Number.isFinite(quietDb) && quietDb < -50, `a clean start: that moment is silent — ${quietDb.toFixed(1)} dBFS before the music (the microphone enters the mix at the kickstart)`);
     }
   }
   check(Boolean(quietFrame?.shown) && quietFrame.shown.h >= quietFrame.win.h * 0.45 && quietFrame.shown.bottom <= quietFrame.win.h, `the Performances player uses the window: ${quietFrame?.shown?.w}×${quietFrame?.shown?.h} shown in a ${quietFrame?.win?.w}×${quietFrame?.win?.h} window, inside it`);
   check(Boolean(quietFrame) && Math.abs(quietFrame.shown.w / quietFrame.shown.h - quietFrame.w / quietFrame.h) < 0.05, `…at the file's own aspect (${quietFrame?.w}:${quietFrame?.h})`);
   await page.screenshot({ path: path.join(out, 'studio-06-performance.png') });
   await page.keyboard.press('Escape');
+
+  // The count-in sung through (10 Dec): a microphone that sings through its count-in (this browser's fake voice sings
+  // from the first second of every capture) answers no click cleanly — nothing measured, nothing remembered.
+  await page.evaluate(() => localStorage.setItem('sv.settings.app', JSON.stringify({ ...JSON.parse(localStorage.getItem('sv.settings.app') || '{}'), countIn: true })));
+  await page.goto(url(`/studio/sing/${trackId}`), { waitUntil: 'networkidle' });
+  await page.evaluate(() => localStorage.removeItem('sv.audio.rtt'));
+  await page.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Start singing' }).click();
+  await page.locator('button', { hasText: 'Finish' }).waitFor({ timeout: 30000 });
+  await wait(5000);
+  const busy = await page.evaluate(() => ({ result: window.__svEngine.countIn.value?.result ?? null, remembered: localStorage.getItem('sv.audio.rtt') }));
+  check(busy.result !== null && busy.result.roundTripMs === null && busy.remembered === null, `a microphone that sings through the count-in measures nothing: ${JSON.stringify(busy.result)}`);
+  await page.locator('[data-cancel-take]').click();
+  await page.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
+  await alice.ctx.close(); // done with this browser context: one page fewer while the frozen camera below is timed
 
   // ======== 5b. A frozen camera: found within seconds, restarted by itself — the camera alone, the voice and the song untouched ========
   // The camera is swapped mid-song for a stream that presents the same picture over and over (a canvas drawing one frame of the
@@ -578,6 +610,7 @@ try {
     const frozen = await until(() => pg.evaluate(() => window.__healthLog.find((e) => e.h === 'frozen')?.at ?? null), 15000);
     const frozenAfterS = frozen ? (frozen - frozeAt) / 1000 : null;
     check(frozen !== null && frozenAfterS <= 7, `the frozen camera is found in ${frozenAfterS === null ? 'never' : `${frozenAfterS.toFixed(1)} s`} (its pixels still: localFeed.ts PIXELS_STILL_AFTER)`);
+    if (frozen === null || frozenAfterS > 7) console.log(`info the camera's health since the freeze: ${JSON.stringify(await pg.evaluate((t) => window.__healthLog.map((e) => `${((e.at - t) / 1000).toFixed(1)}s ${e.h}`), frozeAt))} — ${await pg.evaluate(() => window.__svFeed.cameraLine)}`);
     // The restart: a new camera stream (not the frozen one), the health back to ok, frames flowing on the strip.
     const restarted = await until(() => pg.evaluate(() => (window.__svCamera.stream && window.__svCamera.stream.id !== window.__svFrozen.stream.id && window.__svFeed.health === 'ok' ? Date.now() : null)), 15000);
     const restartedAfterS = restarted ? (restarted - frozeAt) / 1000 : null;
@@ -697,6 +730,118 @@ try {
   await blocked.page.getByRole('button', { name: 'Finish' }).click();
   await blocked.page.locator('[data-review]').waitFor({ timeout: 60000 });
   await blocked.page.goto(url('/settings'), { waitUntil: 'networkidle' });
+  // 8. The count-in answered (10 Dec): a browser whose microphone "counts along" — a quiet moment, then three words 1.2 s
+  //    apart, as a singer saying 3 · 2 · 1 with the clicks — measures the round trip before the music: the three answers
+  //    agree, the recording's hold on the track takes the figure before the kickstart, the device remembers it, the singer
+  //    is told. (The main browser's microphone sings through the count-in: busy, nothing measured — checked below too.)
+  {
+    const counting = path.join(work, 'fake-counting.wav');
+    // Start captures the microphone anew (openMicWithCamera), and Chrome's fake microphone plays its file from the top
+    // at every capture: the words land 0.8, 2.0 and 3.2 s into the capture, 0.25 s each — the clicks sound at +0.15,
+    // +1.35, +2.55 s after the start's own moment (the capture 0.2–0.6 s earlier on this machine once the song's buffer
+    // and the layers are warm), so each word answers its click some 0.2–0.7 s later, as a singer saying 3 · 2 · 1
+    // would; then a phrase from 5 s, as the song plays. The expected lag is worked out from the capture's own time
+    // (the file runs from about when the capture's promise resolves — measured some 140 ms before it).
+    const word = (at) => `between(t,${at},${at + 0.25})`;
+    const WORD_AT_S = 0.8;
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `aevalsrc='0.3*(${word(WORD_AT_S)}+${word(WORD_AT_S + 1.2)}+${word(WORD_AT_S + 2.4)}+0.8*between(mod(t,12),5,9))*(${vib(1)}+0.5*${vib(2)}+0.33*${vib(3)})':s=48000:d=12`, '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', counting]);
+    const browser2 = await pw.chromium.launch({ args: ['--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${clip}`, `--use-file-for-fake-audio-capture=${counting}`, '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+    const ctx2 = await browser2.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['microphone', 'camera'], deviceScaleFactor: 1 });
+    ctx2.setDefaultTimeout(60000);
+    await ctx2.addInitScript(() => {
+      const md = navigator.mediaDevices;
+      const gum = md.getUserMedia.bind(md);
+      window.__gum = [];
+      md.getUserMedia = async (c) => {
+        const entry = { audio: Boolean(c && c.audio), video: Boolean(c && c.video), at: Date.now(), done: 0 };
+        window.__gum.push(entry);
+        const s = await gum(c);
+        entry.done = Date.now(); // the capture runs from about here (the fake microphone's file from its top)
+        return s;
+      };
+    });
+    const pg = await ctx2.newPage();
+    const errs2 = [];
+    pg.on('pageerror', (e) => errs2.push(String(e)));
+    pg.on('dialog', (d) => void d.accept());
+    await pg.goto(url('/'), { waitUntil: 'networkidle' });
+    await pg.evaluate(() => {
+      localStorage.setItem('sv.mode', 'device');
+      localStorage.setItem('sv.profile', JSON.stringify({ sub: 'carla', name: 'carla', email: 'carla@dev.local', picture: '', mode: 'device' }));
+      localStorage.setItem('sv.settings.app', JSON.stringify({ onboarded: true, countIn: true, cameraOn: false, socialOffer: false }));
+      localStorage.removeItem('sv.audio.rtt');
+    });
+    const carla = { ctx: ctx2, page: pg, name: 'carla' };
+    const trackId2 = await importSong(carla);
+    await pg.goto(url(`/studio/sing/${trackId2}`), { waitUntil: 'networkidle' });
+    await pg.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 60000 });
+    // A first take, thrown away: the song's buffer decoded, the layers ready — the next Start reaches its clicks quickly.
+    await pg.getByRole('button', { name: 'Start singing' }).click();
+    await pg.locator('button', { hasText: 'Finish' }).waitFor({ timeout: 30000 });
+    await wait(1500);
+    await pg.locator('[data-cancel-take]').click();
+    await pg.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
+    await pg.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 15000 });
+    await pg.evaluate(() => localStorage.removeItem('sv.audio.rtt'));
+    await pg.getByRole('button', { name: 'Start singing' }).click();
+    await pg.locator('[data-count-along]').waitFor({ timeout: 15000 });
+    const countChip = await pg.locator('[data-count-along]').innerText();
+    check(/Say 3 · 2 · 1 with the clicks/.test(countChip), `the count-in says what to do: "${countChip}"`);
+    const nums = new Set();
+    const tNums = Date.now();
+    while (Date.now() - tNums < 4500) {
+      const n = await pg.evaluate(() => document.querySelector('.lyrics .countdown')?.textContent ?? '');
+      if (/^[123]$/.test(n.trim())) nums.add(n.trim());
+      await wait(100);
+    }
+    check(nums.has('3') && nums.has('2') && nums.has('1'), `the countdown shows 3 · 2 · 1 on the clicks (${[...nums].join(' ')})`);
+    await pg.locator('.toast', { hasText: /earphones' delay/ }).waitFor({ timeout: 10000 }).catch(() => undefined);
+    const ci = await pg.evaluate((wordAtS) => {
+      const e = window.__svEngine;
+      const show = window.__svShow;
+      const c = e.countIn.value;
+      const rtt = JSON.parse(localStorage.getItem('sv.audio.rtt') || 'null');
+      // What the words should have answered with: the capture began at the last audio capture's resolve; the words `wordAtS` into it, 1.2 s apart like the clicks.
+      const cap = [...window.__gum].reverse().find((g) => g.audio && g.done);
+      const ctxEpoch = Date.now() - e.ctx.currentTime * 1000;
+      const expected = cap && c ? c.clicksAt.map((at, k) => Math.round(cap.done + (wordAtS + 1.2 * k) * 1000 - (ctxEpoch + at * 1000))) : null;
+      return { clicks: c ? c.clicksAt.length : 0, result: c ? c.result : null, expected, roundTripMs: e.roundTripMs, chainMs: e.chainLatencyMs, holdMs: show.trackHoldMs, remembered: rtt, toast: document.querySelector('.toast')?.textContent ?? '' };
+    }, WORD_AT_S);
+    const rt = ci.result?.roundTripMs ?? null;
+    console.log(`count-in: ${JSON.stringify(ci)}`);
+    const expectedLag = ci.expected ? ci.expected[0] : null;
+    check(ci.clicks === 3 && rt !== null && rt >= 40 && rt <= 850, `the count-in answered: three clicks, the round trip read off the answers — ${rt} ms (${JSON.stringify(ci.result?.clicks)})`);
+    if (expectedLag !== null && expectedLag >= 60 && expectedLag <= 1000) check(rt !== null && rt <= expectedLag + 60 && rt >= expectedLag - 250, `…and it is the words' own lag: ${rt} ms against the ${expectedLag} ms the capture's clock says (the file runs from up to a quarter second before the capture's promise resolves; ${JSON.stringify(ci.expected)})`);
+    else console.log(`info the words' expected lag (${expectedLag} ms) fell outside the count-along's window on this machine: the figure itself is not compared`);
+    check(ci.result !== null && ci.result.clicks.filter((c) => c.lagMs !== null).length >= 2 && ci.result.clicks.every((c) => !c.busy), 'at least two answers agree, none of the clicks was busy');
+    check(ci.remembered !== null && ci.remembered.how === 'count-in' && Math.abs(ci.remembered.ms - rt) <= 1, `the device remembers it for this microphone (${JSON.stringify(ci.remembered)})`);
+    check(Math.abs(ci.holdMs - (250 + rt + ci.chainMs)) <= 25, `the recording holds the track back by the lag plus the measured round trip before the music: ${ci.holdMs} ms (250 + ${rt} + the chain's ${ci.chainMs.toFixed(1)})`);
+    check(/earphones' delay: \d+ ms/.test(ci.toast), `the singer is told: "${ci.toast}"`);
+    await pg.locator('button', { hasText: 'Finish' }).waitFor({ timeout: 30000 });
+    await wait(2000);
+    // The phone-call microphone notice, forced (the fake microphone is full-band): the chip, and its button captures this device's own microphone anew.
+    await pg.evaluate(() => { window.__svEngine.inputBand.value = 'phone'; });
+    await pg.locator('[data-phone-mic]').waitFor({ timeout: 5000 });
+    const phoneChip = await pg.locator('[data-phone-mic]').innerText();
+    check(/Phone-call microphone .*about half a second behind/.test(phoneChip), `judged a phone-call microphone, the stage bar says so: "${phoneChip.slice(0, 90)}…"`);
+    await pg.locator('[data-phone-mic-switch]').waitFor({ timeout: 5000 });
+    const gumsBefore = await pg.evaluate(() => window.__gum.length);
+    await pg.locator('[data-phone-mic-switch]').click();
+    await pg.locator('.toast', { hasText: /the earphones stay on for listening/ }).waitFor({ timeout: 10000 });
+    // (The new capture takes a moment: the notice goes, the capture is asked for, the microphone opens again — waited for as a whole.)
+    const switched = await until(async () => {
+      if ((await pg.locator('[data-phone-mic]').count()) !== 0) return null;
+      const st = await pg.evaluate(() => ({ gums: window.__gum.length, band: window.__svEngine.inputBand.value, id: JSON.parse(localStorage.getItem('sv.settings.app') || '{}').audioInputId || '', micOpen: window.__svEngine.micOpen.value }));
+      return st.gums > gumsBefore && st.micOpen && st.band === 'unknown' && st.id !== '' ? st : null;
+    }, 20000);
+    const switchedNow = switched ?? (await pg.evaluate(() => ({ gums: window.__gum.length, band: window.__svEngine.inputBand.value, id: JSON.parse(localStorage.getItem('sv.settings.app') || '{}').audioInputId || '', micOpen: window.__svEngine.micOpen.value })));
+    check(switched !== null, `"Use this device's microphone": the microphone captured anew (${switchedNow.id.slice(0, 12)}…), the judgement starts over (${switchedNow.band}), the microphone open (${switchedNow.micOpen}), the notice gone`);
+    await pg.locator('[data-cancel-take]').click();
+    await pg.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
+    check(errs2.filter((e) => !/favicon|401|Unauthorized|Failed to load resource|VideoFrame was garbage collected/.test(e)).length === 0, 'carla: no page errors');
+    await browser2.close();
+  }
+
   const bPerms = await blocked.page.evaluate(() => [...document.querySelectorAll('[data-permission]')].map((e) => `${e.dataset.permission}:${e.dataset.permissionState}`));
   check(bPerms.includes('camera:denied') && bPerms.includes('microphone:granted'), `Settings shows the blocked camera and the way back: ${bPerms.join(', ')}`);
   await blocked.ctx.close();

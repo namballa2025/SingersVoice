@@ -14,15 +14,19 @@
  * the broadcast, the audience's stage mix, Performances playback. Mixed by the mix bus (mixBus.ts) to
  * `PUBLISH_MIX` — the voice in front, the music full, the whole as loud as a record:
  *
- *   track   −14 LUFS   the backing, normalised from whatever its file was mastered at (24 Nov: a quarter
- *                      louder than the −16 of the day before, at the owner's word);
+ *   track   −12.8 LUFS the backing, normalised from whatever its file was mastered at (24 Nov: −14, a quarter
+ *                      louder than the −16 of the day before, at the owner's word; 10 Dec: −12.8, +1.2 dB — the
+ *                      owner's "+15 %" — with the Grand Studio plate on it, mixBus.ts GRAND_STUDIO);
  *   vocal   −7.8 LK    each voice, held there by its rider (K-weighted: the ear's measure, not the bass's)
  *                      and its own limiter — the density of a record's vocal (24 Nov: 15 % over the −9);
- *   duck    3 dB       the music steps back under the voice while it is sung, back between phrases;
+ *   duck    4 dB       the music steps back under the voice while it is sung, back between phrases (10 Dec: 4,
+ *                      was 3 — the louder music ducks a decibel deeper under the voice, so while a phrase is
+ *                      sung the bed sits where it did and the voice keeps its place; between phrases the
+ *                      music is the full +1.2 dB louder);
  *   mix     −5 LK      the guard's line: the sum is turned down only past it (the controls pushed to +30).
  *
- * So a sung phrase lands near −8 LUFS with the voice some 5 LU over the music (8 with the duck), the breaks
- * at the track's −14. Before 23 Nov (track −19, vocal −17 dBFS plain RMS, guard −15 dBFS plain RMS) a
+ * So a sung phrase lands near −8.5 LUFS with the voice some 4 LU over the music (8 with the duck), the breaks
+ * at the track's −12.8. Before 23 Nov (track −19, vocal −17 dBFS plain RMS, guard −15 dBFS plain RMS) a
  * bass-heavy backing alone reached the guard's line on its unweighted RMS and the guard gave every vocal
  * entry back by turning the whole mix down: the voice at the music's level, the mix pinned whatever was sung.
  *
@@ -35,14 +39,14 @@
  * a change to one mode is never a change to the other.
  */
 export const PUBLISH_MIX = {
-  /** The backing track's integrated loudness in the mix (LUFS) — the music, under the voices. */
-  trackLufs: -14,
+  /** The backing track's integrated loudness in the mix (LUFS) — the music, under the voices. 10 Dec: −12.8, the owner's "+15 %" on the −14 of 24 Nov (which was the quarter over the −16 of 23 Nov). */
+  trackLufs: -12.8,
   /** Each vocal's level in the mix: a K-weighted short-term level the rider steers toward (dB, LUFS-like). */
   vocalDb: -7.8,
   /** The whole mix must not run hotter than this on average (K-weighted, dB): the guard turns down, never up. */
   mixDb: -5,
-  /** How far the music steps back while a voice is sung (dB). */
-  duckDb: 3,
+  /** How far the music steps back while a voice is sung (dB). 10 Dec: 4 (was 3) with the music at −12.8. */
+  duckDb: 4,
   /** The furthest a track may be lifted or lowered to reach its target (dB). */
   trackRangeDb: 18,
 } as const;

@@ -62,6 +62,9 @@ export class FeedWorkerLink {
         const p = this.peeks.shift();
         if (p) p({ person: m.person, mask: m.mask, framed: m.framed, framedMask: m.framedMask, about: m.about });
         else for (const b of [m.person, m.mask, m.framed, m.framedMask]) b.close();
+      } else if (m.type === 'pong') {
+        const p = this.pings.shift();
+        if (p) p({ queueMs: performance.timeOrigin + performance.now() - m.sentAt, voice: m.voice });
       }
     };
     this.send({ type: 'init', ...init });
@@ -101,9 +104,15 @@ export class FeedWorkerLink {
     this.send({ type: 'look', picture, framing });
   }
 
-  /** How loud the singer is now (0..1 of the meter): the voice's push-in. */
+  /**
+   * How loud the singer is now (0..1 of the meter): the voice's push-in. The reading carries its own time (the epoch,
+   * which the page and the worker share — their `performance.now()` origins differ): a worker busy with the model
+   * reads a backlog of levels with the times they were measured at, and the push-in lands where the voice did, not
+   * `onMs` after the backlog clears (10 Dec: a starved worker had read a whole phrase's levels in one go and never
+   * seen the singer "on" for `onMs`).
+   */
   voice(level: number): void {
-    this.send({ type: 'voice', level });
+    this.send({ type: 'voice', level, at: performance.timeOrigin + performance.now() });
   }
 
   private peeks: ((r: { person: ImageBitmap; mask: ImageBitmap; framed: ImageBitmap; framedMask: ImageBitmap; about: Record<string, unknown> }) => void)[] = [];
@@ -112,6 +121,15 @@ export class FeedWorkerLink {
     return new Promise((resolve) => {
       this.peeks.push(resolve);
       this.send({ type: 'peek' });
+    });
+  }
+
+  private pings: ((r: { queueMs: number; voice: unknown }) => void)[] = [];
+  /** Support / tests: how long the worker takes to get to a message right now (its queue, in ms), and its seat's voice clocks. */
+  ping(): Promise<{ queueMs: number; voice: unknown }> {
+    return new Promise((resolve) => {
+      this.pings.push(resolve);
+      this.send({ type: 'ping', sentAt: performance.timeOrigin + performance.now() });
     });
   }
 

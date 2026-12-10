@@ -29,6 +29,7 @@ import { UnpackedFrame } from '../../video/alphaPack.ts';
 import type { Camera } from '../../video/camera.ts';
 import { closeCamera, openCameraKeepingMic } from '../../video/capture.ts';
 import { isPermissionDenied, permissionHelp } from '../../lib/permissions.ts';
+import type { CameraNote } from '../../video/framing.ts';
 import { AUTO_RESTART_EVERY_MS, LocalFeed, type FeedHealth } from '../../video/localFeed.ts';
 import { MeetRecorder, stageSound } from '../../video/meetRecorder.ts';
 import { PerformerMesh, type LinkHealth, type PeerState } from '../../video/peers.ts';
@@ -50,7 +51,7 @@ export interface RoomStage {
   /** How my cut-out is made right now (model / soft-focus oval / loading / off). */
   blend: SegmenterMode;
   /** The stage frame's word on my distance to the camera: 'close' — sit back; 'far' — come closer; null — fine. */
-  distance: 'close' | 'far' | null;
+  distance: CameraNote;
   camOn: boolean;
   camStream: MediaStream | null;
   /** Why the camera did not open by itself (permission); the UI offers a button then. */
@@ -175,7 +176,7 @@ export function useRoomStage(session: MeetSession, meet: Meet, you: Participant,
     return effect(() => feed.voice(level.value));
   }, [opts.engine, micForVoice]);
   // The stage frame's word on my distance to the camera (sit back / come closer), for the stage strip.
-  const [distance, setDistance] = useState<'close' | 'far' | null>(null);
+  const [distance, setDistance] = useState<CameraNote>(null);
   useEffect(() => {
     feed.onNote = setDistance;
     return () => {

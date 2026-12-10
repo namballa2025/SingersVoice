@@ -3,7 +3,7 @@
  * built the same way everywhere, so it never depends on what file the track came from, which
  * microphone a singer has or how they set their effects:
  *
- *   track ─ normalisation ─ pocket EQ ─ limiter ─ duck ─ Track offset ─┐
+ *   track ─ normalisation ─ pocket EQ ─ Grand Studio ─ limiter ─ duck ─ Track offset ─┐
  *   vocal₁ ─ rider ─ limiter ─┐                        ▲               ├─ sum ─ guard ─ limiter ─ soft clip ─ out
  *   vocal₂ ─ rider ─ limiter ─┴─ Vocal offset ─────────┴───────────────┘
  *
@@ -11,7 +11,10 @@
  * the pocket EQ takes a little of the low end and of the presence region (where a voice lives) off the
  * music, and the duck steps the music back by MIX_TARGETS.duckDb while a voice is sung (the voices
  * key it) — the voice in front without either having to be louder than it is; the music's own peaks are
- * held under TRACK_CEILING_DB so the sum's limiter is not driven by the music alone. Each vocal has a slow
+ * held under TRACK_CEILING_DB so the sum's limiter is not driven by the music alone. The Grand Studio (10 Dec,
+ * GRAND_STUDIO) is the music's room in the record: a short, dark plate under the track at a low level and a
+ * touch of air on it — the backing of a record, not a file played in a box; the voice's own reverb is the chain's.
+ * Each vocal has a slow
  * rider steering it to MIX_TARGETS.vocalDb (K-weighted: the ear's measure) and a limiter of its own
  * under the vocal ceiling (a hot peak never reaches the sum); the two offsets are the device's Track /
  * Vocal controls (dB, ±30, a balance on top of a mix that is already right); the guard (K-weighted)
@@ -46,6 +49,37 @@ export const TRACK_CEILING_DB = -4;
 export const TRACK_POCKET = { hpfHz: 30, lowShelfHz: 100, lowShelfDb: -2, presenceHz: 3000, presenceQ: 0.8, presenceDb: -1.5, makeupDb: 1 } as const;
 /** The duck under a voice: how fast the music steps back when a phrase starts and how slowly it comes back after one. */
 export const DUCK = { gateDb: -40, attackS: 0.04, releaseS: 0.35 } as const;
+/**
+ * The Grand Studio (10 Dec, the owner's "professional Grand Studio effect" on the music): a plate of `decayS` under
+ * the track, `preDelayMs` behind it, its lows under `lowCutHz` and its top over `highCutHz` taken off (a tail that
+ * never muddies the voice nor hisses), mixed in at `wetDb` — and `airDb` of air on the music at `airHz`. On every
+ * bus (the saved take, the film, the broadcast, the review); never in the singer's ears (the player feeds those).
+ */
+export const GRAND_STUDIO = {
+  /** The tail's −60 dB time (s). */
+  decayS: 1.8,
+  preDelayMs: 22,
+  lowCutHz: 260,
+  highCutHz: 6500,
+  /** The tail under the dry music (dB): the wet gain, with `inputGain` tuned so the network's steady tail is at unity before it (lab §6b). */
+  wetDb: -13,
+  airHz: 9000,
+  airDb: 1,
+  /** The network's eight delay lines (ms): mutually incommensurate, 30–80 ms — a plate's density, no two modes alike. */
+  linesMs: [29.7, 37.1, 41.9, 47.3, 53.9, 61.3, 71.1, 79.7],
+  /** The music into the network, mono, scaled so the steady tail of the eight lines together sits at unity. */
+  inputGain: 0.64,
+  /** The damping in every loop (a low-pass, Hz): the top decays faster than the body — a plate's darkening tail. */
+  dampHz: 4500,
+  /** Every line breathes: a slow sine on its length (the first at `breathHz`, each next one `breathStepHz` quicker; `breathS` deep) so no mode rings — a plate's shimmer, not a chorus. */
+  breathHz: 0.11,
+  breathStepHz: 0.083,
+  breathS: 0.0006,
+  /** The diffusion before the network: four all-pass stages (ms, each over the browser's quantum) at `diffuseGain` — the early tail dense from the first moment, no slap. */
+  diffuseMs: [5.9, 8.3, 12.7, 17.3],
+  diffuseGain: 0.6,
+} as const;
+
 
 export interface LevelerConfig {
   target: number;
@@ -123,6 +157,109 @@ export function trackPocket(ctx: BaseAudioContext): { input: AudioNode; output: 
   return { input: hpf, output: makeup, nodes: [hpf, low, pres, makeup] };
 }
 
+/**
+ * The Grand Studio (10 Dec): the music alone through a plate — a pre-delay, a low cut, an eight-line feedback delay
+ * network (the reverb), a high cut, blended `wetDb` under the dry music, and a touch of air (a high shelf) on the sum
+ * of the two. A delay network — four all-passes of diffusion, then eight delay lines exchanging energy through a
+ * Householder matrix, each damped and breathing — not a convolver: a ConvolverNode's long partitions run on a browser
+ * thread of their own that a straining machine starves (the broadcast's sound clicked in the sandbox's live e2e with
+ * one), while delays, filters and gains run on the audio thread itself, continuous whatever else the machine is doing.
+ * `on` false leaves the music as it was (the wet at nothing; the shelf flat).
+ */
+export function grandStudio(ctx: BaseAudioContext, on: boolean, cfg: typeof GRAND_STUDIO = GRAND_STUDIO): { input: AudioNode; output: AudioNode; nodes: AudioNode[]; wet: GainNode } {
+  const input = ctx.createGain();
+  const sum = ctx.createGain();
+  const pre = ctx.createDelay(0.1);
+  pre.delayTime.value = cfg.preDelayMs / 1000;
+  const lowCut = ctx.createBiquadFilter();
+  lowCut.type = 'highpass';
+  lowCut.frequency.value = cfg.lowCutHz;
+  lowCut.Q.value = 20 * Math.log10(Math.SQRT1_2);
+  // The network: the music (mono into it, diffused) feeds every line; each line's output comes back to its own input,
+  // damped and scaled for the decay, and to every line through a common sum (a Householder matrix: y − (2/N)·Σy — the
+  // lines exchange energy, the tail turns dense); every line breathes a little (a slow sine on its length) so no mode rings.
+  const fdnIn = ctx.createGain();
+  fdnIn.channelCount = 1;
+  fdnIn.channelCountMode = 'explicit';
+  fdnIn.gain.value = cfg.inputGain;
+  // The diffusion: four Schroeder all-passes in a row (v = x + g·d, d = v delayed by M, y = d − g·v: flat in level, dense
+  // in time) — the early part of the tail is a wash from the first milliseconds, not a few slaps before the network fills
+  // in. The feedback edge runs a quantum late (CYCLE_S), so the loop's own delay is set M − CYCLE_S and the forward tap
+  // takes a second delay of exactly M (outside the loop): both arrive at M, and the two cancel as an all-pass must.
+  const cycle = (128 / ctx.sampleRate);
+  const diffusion: AudioNode[] = [];
+  let last: AudioNode = fdnIn;
+  for (const ms of cfg.diffuseMs) {
+    const v = ctx.createGain();
+    const loop = ctx.createDelay(0.05);
+    loop.delayTime.value = Math.max(cycle, ms / 1000 - cycle);
+    const tap = ctx.createDelay(0.05);
+    tap.delayTime.value = ms / 1000;
+    const fb = ctx.createGain();
+    fb.gain.value = cfg.diffuseGain;
+    const ff = ctx.createGain();
+    ff.gain.value = -cfg.diffuseGain;
+    const y = ctx.createGain();
+    last.connect(v);
+    v.connect(loop).connect(fb).connect(v);
+    v.connect(tap).connect(y);
+    v.connect(ff).connect(y);
+    diffusion.push(v, loop, tap, fb, ff, y);
+    last = y;
+  }
+  const lines = cfg.linesMs.map((ms, i) => {
+    const delay = ctx.createDelay(0.2);
+    delay.delayTime.value = ms / 1000;
+    const damp = ctx.createBiquadFilter();
+    damp.type = 'lowpass';
+    damp.frequency.value = cfg.dampHz;
+    damp.Q.value = 20 * Math.log10(Math.SQRT1_2);
+    const fb = ctx.createGain();
+    fb.gain.value = Math.pow(10, (-3 * (ms / 1000 + cycle)) / cfg.decayS); // −60 dB after decayS of round trips (each a quantum longer than the line: the feedback edge)
+    delay.connect(damp).connect(fb);
+    last.connect(delay);
+    // The line breathes: its own slow sine on its length.
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = cfg.breathHz + cfg.breathStepHz * i;
+    const breath = ctx.createGain();
+    breath.gain.value = cfg.breathS;
+    lfo.connect(breath).connect(delay.delayTime);
+    lfo.start();
+    return { delay, damp, fb, lfo, breath, i };
+  });
+  const exchange = ctx.createGain();
+  exchange.gain.value = -2 / lines.length;
+  for (const l of lines) {
+    l.fb.connect(l.delay); // its own input back
+    l.fb.connect(exchange); // and into the common sum…
+  }
+  for (const l of lines) exchange.connect(l.delay); // …which every line takes
+  // Two ears: the odd lines to the left, the even to the right (a tail that differs between them: width, not a copy).
+  const outL = ctx.createGain();
+  const outR = ctx.createGain();
+  for (const l of lines) l.damp.connect(l.i % 2 === 0 ? outL : outR);
+  const merger = ctx.createChannelMerger(2);
+  outL.connect(merger, 0, 0);
+  outR.connect(merger, 0, 1);
+  const highCut = ctx.createBiquadFilter();
+  highCut.type = 'lowpass';
+  highCut.frequency.value = cfg.highCutHz;
+  highCut.Q.value = 20 * Math.log10(Math.SQRT1_2);
+  const wet = ctx.createGain();
+  wet.gain.value = on ? dbToGain(cfg.wetDb) : 0;
+  const air = ctx.createBiquadFilter();
+  air.type = 'highshelf';
+  air.frequency.value = cfg.airHz;
+  air.gain.value = on ? cfg.airDb : 0;
+  input.connect(sum);
+  input.connect(pre).connect(lowCut).connect(fdnIn);
+  merger.connect(highCut).connect(wet).connect(sum);
+  sum.connect(air);
+  const nodes: AudioNode[] = [input, sum, pre, lowCut, fdnIn, exchange, outL, outR, merger, highCut, wet, air, ...diffusion];
+  for (const l of lines) nodes.push(l.delay, l.damp, l.fb, l.lfo, l.breath);
+  return { input, output: air, nodes, wet };
+}
+
 export class MixBus {
   readonly ctx: BaseAudioContext;
   /** Connect the backing track here (as it comes; `setBackingNormalization` moves it to the target). */
@@ -136,6 +273,7 @@ export class MixBus {
   readonly safety: SafetyStage;
   private readonly backingNorm: GainNode;
   private readonly pocket: { input: AudioNode; output: AudioNode; nodes: AudioNode[] };
+  private readonly studio: { input: AudioNode; output: AudioNode; nodes: AudioNode[]; wet: GainNode };
   private readonly trackLimiter: Compressor;
   private readonly ducker: AudioWorkletNode | null;
   private readonly vocalOffset: GainNode;
@@ -149,7 +287,7 @@ export class MixBus {
   /** The duck as it stands (dB, ≤ 0): what the music is stepped back by right now (the lab, the stage's mix line). */
   duckDb = 0;
 
-  constructor(ctx: BaseAudioContext, workletAvailable: boolean, opts: { ceilingDb?: number } = {}) {
+  constructor(ctx: BaseAudioContext, workletAvailable: boolean, opts: { ceilingDb?: number; /** The Grand Studio on the music (default on; the lab turns it off to measure the music alone). */ grandStudio?: boolean } = {}) {
     this.ctx = ctx;
     this.workletAvailable = workletAvailable;
     this.backingIn = ctx.createGain();
@@ -158,11 +296,13 @@ export class MixBus {
     this.vocalOffset = ctx.createGain();
     this.sum = ctx.createGain();
     this.pocket = trackPocket(ctx);
+    this.studio = grandStudio(ctx, opts.grandStudio ?? true);
     this.trackLimiter = makeCompressor(ctx, workletAvailable, { lookaheadFrames: Math.round(LIMITER_LOOKAHEAD_S * ctx.sampleRate), ramp: 0.01 });
     this.trackLimiter.set({ thresholdDb: TRACK_CEILING_DB, kneeDb: 0, ratio: LIMITER_RATIO, attackS: 0.0003, releaseS: 0.1, makeupDb: 0 }, 0);
     this.ducker = workletAvailable ? this.makeDucker() : null;
     this.backingIn.connect(this.backingNorm).connect(this.pocket.input);
-    this.pocket.output.connect(this.trackLimiter.input);
+    this.pocket.output.connect(this.studio.input);
+    this.studio.output.connect(this.trackLimiter.input);
     if (this.ducker) {
       this.trackLimiter.output.connect(this.ducker, 0, 0);
       this.vocalOffset.connect(this.ducker, 0, 1); // the voices key the duck
@@ -273,7 +413,7 @@ export class MixBus {
 
   dispose(): void {
     for (const id of this.vocalIds) this.removeVocal(id);
-    for (const n of [this.backingIn, this.backingNorm, ...this.pocket.nodes, this.backingOut, this.vocalOffset, this.sum, this.safety.output]) n.disconnect();
+    for (const n of [this.backingIn, this.backingNorm, ...this.pocket.nodes, ...this.studio.nodes, this.backingOut, this.vocalOffset, this.sum, this.safety.output]) n.disconnect();
     this.trackLimiter.disconnect();
     this.ducker?.disconnect();
     this.guard?.disconnect();

@@ -84,9 +84,10 @@ describe('the packed frame and the links', () => {
     expect(upscaleFor(720)).toBe(1);
   });
 
-  it('the camera, the show and its bitrate follow the device: 1080p30 at 8 Mbps on a computer, 720p24 at 4.5 on a phone', () => {
-    expect(cameraSize(true)).toEqual({ width: 1920, height: 1080 });
-    expect(cameraSize(false)).toEqual({ width: 1280, height: 720 });
+  it('the camera, the show and its bitrate follow the device: the camera asked for its whole 4:3 field (10 Dec), the show 1080p30 at 8 Mbps on a computer, 720p24 at 4.5 on a phone', () => {
+    expect(cameraSize(true)).toEqual({ width: 1440, height: 1080 });
+    expect(cameraSize(false)).toEqual({ width: 960, height: 720 });
+    for (const c of [true, false]) expect(cameraSize(c).width / cameraSize(c).height).toBeCloseTo(4 / 3, 5); // never 16:9: a phone's sensor is 4:3 and 16:9 cut its top and bottom away
     expect(showSize(true, true)).toEqual({ width: 1920, height: 1080, fps: 30 });
     expect(showSize(true, false)).toEqual({ width: 1280, height: 720, fps: 24 }); // a computer without a hardware encoder: the software one keeps to 720p
     expect(showSize(false, true)).toEqual({ width: 1280, height: 720, fps: 24 });

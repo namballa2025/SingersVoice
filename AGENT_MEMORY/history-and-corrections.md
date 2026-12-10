@@ -1,6 +1,56 @@
 # History: bugs, misunderstandings, corrections, outstanding
 
-Updated 24 Nov 2026 (evening). Newest first. Each entry: what was wrong → what was done → what proves it.
+Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
+
+## 10 Dec 2026 — PERFORMER MODE audio & video quality fixes (09DEC2026_Bug.mp4)
+- The owner (10 Dec 00:25, with 09DEC2026_Bug.mp4): squeaking / clicking / unwanted noises at the song's start; the
+  vocal ~0.5 s behind the music; a professional "Grand Studio" effect on the music and +15 % music gain without
+  clipping; vocals consistent, clear, smooth, without harshness or fluctuations; the live performer display kept
+  (lyrics first), the *recording* framed wider (the full head and chest); both modes (live and offline); root causes
+  first, no workarounds; regression-tested.
+- What the file showed (111.8 s, 1280×720 at 7–12 unique fps, AAC, Safari's recorder — an iPhone/iPad): the microphone's
+  spectrum stops dead at 7 kHz (room noise −36…−40 dB above 7.5 kHz) → **a Bluetooth hands-free (HFP) microphone** (the
+  14 Nov file of the same singer ran to 16 kHz+: wired then). HFP is 300–500 ms behind and reports nothing of it
+  (Safari's figure ≈ 6 ms was what the app held the track by) → **the vocal delay**; its noise reduction / AGC → the
+  fluctuations and the 4–7 kHz hiss; the file began 3.7 s before the music with hiss bursts (−12 dBFS RMS, 4–7 kHz) at
+  0.5–1.0 s and the singer at 2.2–2.8 s → **the startup noises** (lifted by the gate's 'bright' / 'loud' rules, which
+  judged against a guessed `singRef`, and by the riders); the picture and sound were in step (mouth vs onset
+  +0.1–0.2 s): the voice lagged the music, not the camera. The crown cut: the camera asked for 16:9 (a 4:3 sensor's top
+  and bottom gone) and the 'solo' stage magnifying the cut-out 2.16× (1.5 × 1.44).
+- Done (details in `audio-modes.md`, `defaults-and-preferences.md`, `decisions.md`): the gate starts closed and waits
+  for the first voice before its level rules; the show's recorder starts 1 s before the kickstart and the voice enters
+  the mix from 0.15 s before the song's first beat in mix time (`armVocalAt`; the saved vocal silenced to the same
+  point); the count-in's three clicks measure the earphones' round trip (`countInClicks` / `countAlong`) and the
+  recording's hold on the track takes it before the music, remembered per device and microphone, the singer told; a
+  phone-call microphone judged by the gate's bandwidth measure, the chain fitted to it and the stage bar offering the
+  device's own microphone (`PhoneMicNotice`, `lib/mics.ts`); the music −12.8 LUFS (+1.2 dB) with the Grand Studio plate
+  (`GRAND_STUDIO`: a feedback delay network of native nodes — a convolver was tried and dropped, its background-thread
+  partitions clicked on the straining publisher page of the live e2e), the duck 4 dB (was 3), the ears untouched; the camera asked for 4:3 (`cameraSize`), `SOLO_SCALE` 1.25 with the crown 8 %
+  down, the camera note 'top' ("Tilt your camera up a little"); the live meet gets the same clicks and measurement on a
+  song started from the top; the voice level reaches the feed worker with its reading time (a starved worker had
+  missed the push-in).
+- Proof: audio lab 153 checks (§0b the clean start: a −36 dBFS burst before the first phrase −18.7 → −37.0 dBFS, the
+  phrase within 0.1 dB; §0c the phone line 0.0007 against a microphone's 0.335, the fitted chain's 8–16 kHz −54.8
+  against −24.7 dBFS with the voice within 1 dB; §6 the music −13.6 LUFS in the mix, the voice 2.6–3.3 LU over it;
+  §6b the Grand Studio (a delay network) within 0.2 LU of off, its wet −14.8 / −13.9 dB under the music, the tail −42 dBFS at +0.5 s, peaks −3.9); `sync.test.ts` the count-along
+  (11 tests); `stage.test.ts` / `enhance.test.ts` the new geometry and sizes; `mics.test.ts`; the studio e2e (the file
+  begins a moment before the music and that moment is silent; the count-in answered in a second browser whose
+  microphone counts along, the hold set to 250 + the round trip, the device remembering, the singer told; a microphone
+  that sings through the count-in measures nothing; the forced phone-call notice and its button capturing the device's
+  own microphone; the saved take ×1.25 of the strip with the crown and the chin where the unit tests put them; the voice
+  2.5 LU over the music in the file (4.7 before the +15 %)).
+- Not verified, said so: a real Bluetooth hands-free line, iOS Safari, the owner's own earphones (synthetic signals and
+  Chrome's fake devices only). The live-meet count-in is covered by the live e2e only as far as it still passes (no
+  dedicated measurement of the meet's hold).
+- Sandbox note: this container (two cores) starves the feed worker during the browser e2es — its message queue
+  runs 1–3+ s behind (`__svFeed.ping()` measures it; a peek took 19 s) with the renderer's main thread, the audio
+  render thread and the software compositor sharing two cores — so the voice's levels reach the seat stale and the
+  push-in checks on the live strip and in the file fail, the frozen camera's 7 s is missed with two pages open
+  (5.1 s with one: the e2e now closes the first browser context before §5b), the join e2e's 'My camera as it is'
+  is not seen on the mask within 10 s, and the load e2e's three browsers do not get their links' sound flowing in
+  time. **All of these fail on the previous commit's build in the same sandbox** (10 Dec, `2fa5bec` rebuilt: studio
+  83/3, join 57/1, load 18/3); they passed in the earlier (25 Nov) container. The reading-time fix above makes the
+  push-in land where the voice was on a device that is merely slow; on one this starved nothing lands.
 
 ## 24 Nov 2026 (evening) — enhancements & fixes from PPD24_1.mp4
 - The owner (20:51, with PPD24_1.mp4 and 19 background pictures): squeaks at 00:30 and 01:46; breaths too loud (01:33,
@@ -111,7 +161,8 @@ Updated 24 Nov 2026 (evening). Newest first. Each entry: what was wrong → what
 - Honest dynamics (13 Nov): the browser's compressor added hidden makeup and lookahead; replaced by `sv-dynamics`.
 - The rider once lifted a dead-quiet mic's hiss by 18 dB and the guard then held the mix under it → the floor rule
   (`floorMargin`, `floorKeep`) and the rider lab.
-- Recordings landed late on Bluetooth/phones → the measured round trip (`audio/sync.ts`, the sync check).
+- Recordings landed late on Bluetooth/phones → the measured round trip (`audio/sync.ts`, the sync check); 10 Dec: the
+  count-in measures it before every take (a hands-free line's 300–500 ms is reported by no browser).
 
 ## Outstanding / known limitations
 - Real iOS Safari not available in the sandbox: the one-capture flow is verified in Chromium with an iPhone UA.

@@ -15,6 +15,14 @@
  *     figures gave and the two are cross-correlated by their envelopes: what the microphone heard of the
  *     track (through the speakers) — and the singer's own phrasing, sung to the beat they heard — peaks
  *     at the true lag. A clear peak corrects the take and is remembered for this device and microphone.
+ *   · `countAlong` (10 Dec): the count-in before every song is three clicks in the singer's ears, 1.2 s
+ *     apart; the singer says the numbers with them (or, on speakers, the microphone hears the clicks
+ *     themselves) and the microphone's own recording of the count-in is read just before the music
+ *     starts: the time from each click to the sound that answers it IS the round trip — earphones out,
+ *     singer, microphone in — measured with the earphones on, before a note of the song has been sung,
+ *     and applied to the recording before the music enters its mix. A Bluetooth earphone in hands-free
+ *     mode (the owner's recording of 9 Dec: a 7 kHz microphone) carries 300–500 ms that no browser
+ *     reports; with headphones on, the sync check's clicks cannot be heard at all.
  */
 
 /** The envelopes are read at this rate (Hz): a sample every 2.5 ms, finer than any lag that matters. */
@@ -195,6 +203,112 @@ export function monoOf(buffer: AudioBuffer, seconds: number): Float32Array {
   for (let c = 0; c < ch; c++) {
     const d = buffer.getChannelData(c);
     for (let i = 0; i < n; i++) out[i]! += d[i]! / ch;
+  }
+  return out;
+}
+
+/** The count-along's judgement of one click: when the answer to it was heard (ms after the click), or why not. */
+export interface CountAlongClick {
+  /** Ms after the click that the microphone heard a sound start (null: none). */
+  lagMs: number | null;
+  /** The microphone was not quiet in the moment before the click (talking, singing, a noisy room): nothing can be read off this click. */
+  busy: boolean;
+}
+
+export interface CountAlongResult {
+  /** The round trip (ms): the answers' median; null when fewer than two clicks were answered within `agreeMs` of each other. */
+  roundTripMs: number | null;
+  clicks: CountAlongClick[];
+}
+
+/** The count-along's rules: the clicks' spacing; the answer within this window after a click; quiet this long before it; agreement. */
+export const COUNT_ALONG = {
+  /** The clicks this far apart (s): room for an answer of up to ~800 ms (a Bluetooth earphone's) and the word itself before the next click. */
+  spacingS: 1.2,
+  /** How many clicks. */
+  clicks: 3,
+  /** The earliest an answer counts (ms after the click): below this it was not an answer to this click. */
+  minMs: 40,
+  /** The latest (ms): past this the next click is near. */
+  maxMs: 850,
+  /** The microphone must have been this quiet (ms) right before the click: a sound still going on is not an answer. */
+  quietMs: 120,
+  /** An answer stands this far (dB) over the quiet before the click. */
+  riseDb: 12,
+  /** Two answers agree when this close (ms). */
+  agreeMs: 90,
+  /** A room is at most this loud (dB of the envelope): louder is not quiet, whatever the rest of the recording is like. */
+  roomMaxDb: -40,
+} as const;
+
+/**
+ * The count-in's clicks answered — by the singer's voice ("one, two, three" with the clicks) or, on speakers, by the
+ * clicks themselves reaching the microphone: for each click sent at `sentMs[k]` (ms on the recording's own clock,
+ * sample 0 = 0), the first moment after it that stands `riseDb` over the quiet before it, provided the quiet before it
+ * was quiet (a singer humming through the count-in, a loud room: nothing is read off that click). The round trip is
+ * the median of the answers that agree within `agreeMs`, when two or more do; one answer, or answers all over the
+ * place (a song playing in the room), gives nothing. The envelope is broadband (a word, a clap, a click: any sound).
+ */
+export function countAlong(recording: Float32Array, rate: number, sentMs: number[], rules = COUNT_ALONG): CountAlongResult {
+  const env = envelopeDb(recording, rate);
+  const toIdx = (ms: number) => Math.round((ms / 1000) * ENV_RATE);
+  // The room: the quietest the recording gets (its 15th percentile), and never louder than a quiet room — what an answer,
+  // and the quiet before a click, are judged against (a microphone loud throughout — a voice going on, a noisy room —
+  // has no quiet to answer from, and every click is busy).
+  const all = [...env].sort((a, b) => a - b);
+  const room = Math.min(all.length ? all[Math.floor(all.length * 0.15)]! : -100, rules.roomMaxDb);
+  const clicks: CountAlongClick[] = sentMs.map((sent) => {
+    const from = toIdx(sent);
+    const q0 = Math.max(0, from - toIdx(rules.quietMs));
+    if (from <= q0 + 4 || from >= env.length) return { lagMs: null, busy: false };
+    // The moment before the click: busy when its median stands over the room (a sound still going on — singing, talking, a loud room).
+    const before = [...env.subarray(q0, from)].sort((a, b) => a - b);
+    const quiet = before[Math.floor(before.length / 2)]!;
+    if (quiet > room + rules.riseDb) return { lagMs: null, busy: true };
+    const floor = Math.max(room, quiet);
+    const a = Math.min(env.length, from + toIdx(rules.minMs));
+    const b = Math.min(env.length, from + toIdx(rules.maxMs));
+    for (let i = a; i < b; i++) {
+      if (env[i]! > floor + rules.riseDb) {
+        // The onset: back to where the rise began (half the way up), no earlier than the click.
+        let at = i;
+        while (at > from && env[at - 1]! > floor + rules.riseDb / 2) at--;
+        return { lagMs: Math.round(((at - from) / ENV_RATE) * 1000), busy: false };
+      }
+    }
+    return { lagMs: null, busy: false };
+  });
+  const lags = clicks.map((c) => c.lagMs).filter((l): l is number => l !== null);
+  if (lags.length < 2) return { roundTripMs: null, clicks };
+  const sorted = [...lags].sort((x, y) => x - y);
+  // The biggest group of answers within agreeMs of each other, by its median; two at least.
+  let best: number[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const group = sorted.filter((l) => Math.abs(l - sorted[i]!) <= rules.agreeMs);
+    if (group.length > best.length) best = group;
+  }
+  if (best.length < 2) return { roundTripMs: null, clicks };
+  return { roundTripMs: Math.round(best[Math.floor(best.length / 2)]!), clicks };
+}
+
+/** The level of a mono signal in dB, `ENV_RATE` samples a second (a 10 ms window): rectified, smoothed. */
+export function envelopeDb(x: Float32Array, rate: number): Float32Array {
+  const hop = rate / ENV_RATE;
+  const n = Math.floor(x.length / hop);
+  const out = new Float32Array(n);
+  const a = Math.exp(-1 / (0.01 * rate));
+  let env = 0;
+  let pos = 0;
+  let next = hop;
+  let k = 0;
+  for (let i = 0; i < x.length && k < n; i++) {
+    const v = Math.abs(x[i]!);
+    env = v + a * (env - v);
+    pos++;
+    if (pos >= next) {
+      out[k++] = 20 * Math.log10(env + 1e-6);
+      next += hop;
+    }
   }
   return out;
 }

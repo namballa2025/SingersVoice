@@ -433,7 +433,9 @@ out to everyone as the seat holds it (the stage, the show, the saved performance
 close-up). `tools/ci/studio-e2e.mjs` measures it: with Auto zoom off (the default) the fake person's
 head on the live strip and in the saved file stays one size, sung or not; switched on in the Camera & zoom
 sheet during the song, it is half as big again while a phrased fake microphone sings, the glide caught on the
-way in and out. The measurement and the seat were tuned on the real model's masks of real singers
+way in and out. The voice's level reaches the worker's seat with the time it was read (`feedWorker.ts voice`, the
+epoch the page and the worker share): a worker busy with the model reads a backlog of levels with their own times,
+so the push-in lands where the voice did rather than `onMs` after the backlog clears (10 Dec). The measurement and the seat were tuned on the real model's masks of real singers
 (the show recording's cut-outs played back as a fake camera) — the old crop re-targeted on 45 of 58
 frames and zoomed between 0.85× and 1.19× in 16 s; the seat glides once and holds. The modes differ
 in the slots alone (24 Nov: every mode's slots a fifth taller than before — the performer a fifth bigger —
@@ -442,8 +444,10 @@ the singer from the crown to the chest and not air over their head): **Publisher
 lobby stage, the meet's film) — slots taller than the picture (1.44×, `SHOW_SCALE`, width permitting), their lower
 part behind the riser and below the picture, the crown 8 % down, the riser band bounded to 9–40 % of the picture so
 ten small slots sit lower rather than behind a wall; **'solo'** (the Studio's saved performance, one singer with no
-lyrics to share the picture) — the 'show' slot half as big again (2.16× the picture, `SOLO_SCALE`), the crown 5 %
-down, the chest at the bottom over a slim riser: a medium close-up that uses the picture; **Performer mode**
+lyrics to share the picture) — the 'show' slot a quarter as big again (1.8× the picture, `SOLO_SCALE` 1.25; 1.5 — a
+2.16× medium close-up — from 24 Nov to 10 Dec, which with a 16:9 camera crop cut the crown on a camera sitting low),
+the crown 8 % down, the chest at the bottom over a slim riser: the whole head and the chest, as the owner asked on
+10 Dec; the live strip the singer sees is its own stage ('stage', lyrics first) and never changes with the recording's framing; **Performer mode**
 ('stage', the live stage under the lyrics) — each frame sits in the lower half over a slim riser (`STAGE_SLOT_FRAC`).
 **The row's order** (`rowOrder`, 24 Nov): the first singer — the Studio's own, a meet's host — in the middle, the
 next to their right, the next to their left, and so on outward, so a join or a stage fills in around the primary
@@ -782,8 +786,14 @@ staircase. The show layout is the chaired row above: one or two singers stand bi
 ten make one even row. The show view plays the vocals (hidden audio elements) and the backing track
 a quarter second behind the shared clock to meet them; Preview tiles are muted unless asked to listen.
 
-**Picture quality** (`video/enhance.ts`). At the source: a computer asks its camera for 1080p (a 3:4
-crop of 810×1080 real pixels; a phone keeps to 720p, its pipeline light), makes the cut-out at
+**Picture quality** (`video/enhance.ts`). At the source: a computer asks its camera for **1440×1080 — 4:3,
+its whole field** (10 Dec, `cameraSize`; a 3:4 crop of 810×1080 real pixels; a phone asks for 960×720, its pipeline
+light). Until 10 Dec the request was 16:9 (1920×1080 / 1280×720): a phone's or tablet's camera is a 4:3 sensor, and
+asked for 16:9 it gives the middle of its picture with the top and bottom cut away — on a camera that sits low,
+the singer's crown (the owner's recordings of 24 Nov and 9 Dec); a 16:9 webcam asked for 4:3 gives its middle
+columns and all its rows, nothing lost above the head either way. The stage frame crops its 3:4 picture from the
+camera's; a head at the camera's top edge gets the camera note 'top' ("Tilt your camera up a little", `cameraNote`),
+since no frame can show what the camera does not see. The source then makes the cut-out at
 720×960 and sends it at that size, 1:1 — no resampling between the model and the packed frame;
 phones send 480×640 (a weak device, three cores or fewer, keeps to 320×426) — it was 320×426
 everywhere once, half the detail gone before it was sent and blown up two to three times on a show
@@ -1101,20 +1111,39 @@ the result never depends on which file the track came from, which microphone a s
 they set their effects:
 
 ```
-track  ─ normalisation ─ pocket EQ ─ duck ─ Track offset ─┐
-vocal₁ ─ rider ─ limiter ─┐              ▲               ├─ sum ─ guard ─ limiter ─ soft clip ─ out
-vocal₂ ─ rider ─ limiter ─┴─ Vocal offset ┴───────────────┘
+track  ─ normalisation ─ pocket EQ ─ Grand Studio ─ track limiter ─ duck ─ Track offset ─┐
+vocal₁ ─ rider ─ limiter ─┐                                          ▲                  ├─ sum ─ guard ─ limiter ─ soft clip ─ out
+vocal₂ ─ rider ─ limiter ─┴─ Vocal offset ───────────────────────────┴──────────────────┘
 ```
+
+**The Grand Studio** (10 Dec, `GRAND_STUDIO` in `mixBus.ts`): the music alone — never the voice — through a plate: a
+22 ms pre-delay, a 260 Hz high-pass, a feedback delay network (four Schroeder all-passes of diffusion at 6–17 ms, then
+eight delay lines of 30–80 ms — mutually incommensurate — exchanging energy through a Householder matrix, each damped
+by a 4.5 kHz low-pass in its loop, its gain set for −60 dB in 1.8 s, and breathing 0.6 ms on a slow sine of its own so
+no mode rings; the odd lines to the left ear, the even to the right), a 6.5 kHz low-pass, blended −13 dB under the dry
+music, and +1 dB of air (a 9 kHz shelf) on the sum. Native nodes, not a ConvolverNode: a convolver's long partitions run
+on a browser thread of their own that a straining machine starves — the broadcast's sound clicked with one in the
+sandbox's live e2e — while delays, filters and gains run on the audio thread itself. WebAudio runs every feedback edge
+one render quantum (128 frames) late on top of its DelayNode: the all-passes therefore take their forward tap from a
+second delay of exactly the stage's length (the loop's delay a quantum shorter), so both sides arrive together and
+cancel as an all-pass must, and the lines' decay gains count the quantum in. The lab (§6b) has the mix's loudness
+within 0.2 LU of the plate off, the wet −14.8 / −13.9 dB under the music while it plays, the tail −42 dBFS half a second
+after the music stops (the music −14.4), inaudible by 1.5 s, peaks under −3.9 dBFS; its impulse response decays 60 dB
+in 1.8 s with a smooth tail below 3 kHz and a darkening one above. `new MixBus(ctx, worklets, { grandStudio: false })`
+leaves the music as it was (the lab's tone tests).
 
 **Two listening modes, two level sets** (`audio/loudness.ts`; `AGENT_MEMORY/audio-modes.md`). **PUBLISH
 MODE** is everything that leaves the stage — the saved take, the meet's film, the broadcast, the audience's
-mix, Performances playback — mixed by this bus to `PUBLISH_MIX` (= `MIX_TARGETS`; 24 Nov): the track at
-**−14 LUFS** (a quarter louder than the −16 of 23 Nov, at the owner's word; its own limiter under −4 dBFS so a
-mastered track does not drive the sum's limiter by itself), each voice steered toward **−7.8** (K-weighted, the
+mix, Performances playback — mixed by this bus to `PUBLISH_MIX` (= `MIX_TARGETS`; 24 Nov, the track 10 Dec): the
+track at **−12.8 LUFS** (−14 from 24 Nov — a quarter louder than the −16 of 23 Nov — and +1.2 dB more since 10 Dec,
+the owner's "+15 %"; its own limiter under −4 dBFS so a mastered track does not drive the sum's limiter by itself;
+the singer's ears never follow it — `EARS_TRACK_TRIM_DB` keeps their track at −16; and the duck 4 dB, was 3: the
+louder bed ducks a decibel deeper under a phrase, where it then sits as before, and is the full +1.2 dB louder between
+phrases), each voice steered toward **−7.8** (K-weighted, the
 ear's measure) by its rider and held under its own limiter at −1 dBFS — **which is what decides the voice's
 loudness**: a voice through the presets' compression has a crest of 8–9 dB, so under that ceiling it stands at
 about −9.5 K-weighted however hard the rider pushes (the lab's limiter column shows the rest going into limiting,
-never loudness); the music ducked **3 dB** under a voice while it is sung, the guard's line at **−5** — a sung
+never loudness); the music ducked **4 dB** (10 Dec; 3 before) under a voice while it is sung, the guard's line at **−5** — a sung
 phrase lands near −10 LUFS with the voice 4–6 LU over the music (and the duck on top), the breaks at the track's
 −14: a record's loudness with the vocal in front, on every preset (`tools/ci/audio-lab.mjs` measures all sixteen on
 a bass-heavy song: the music −14.3, the voice 3.9–6.0 LU over it, the sung phrase −9.4…−11.9 LUFS, the limiter
@@ -1130,7 +1159,7 @@ the ear), the guard then gave every vocal entry back by turning the whole mix do
 music's level — the 22 Nov recording was pinned at −15.5 dBFS whatever was sung, the lows 10 dB over the
 voice's band, the voice adding 8 dB to the mids and nothing to the whole.
 
-- **The track is normalised to −14 LUFS** (`audio/loudness.ts`: ITU-R BS.1770 / EBU R128 —
+- **The track is normalised to −12.8 LUFS** (`audio/loudness.ts`: ITU-R BS.1770 / EBU R128 —
   K-weighting re-derived for the device's sample rate, 400 ms blocks, the absolute and relative
   gates — unit-tested against the standard's 48 kHz table). A singer's device measures the decoded
   buffer in `BackingPlayer.load`; the show view decodes its blob once; both remember the result per
@@ -1142,7 +1171,7 @@ voice's band, the voice adding 8 dB to the mids and nothing to the whole.
   band at 3 kHz — a shade of the bass that masks a voice and eats the limiter, and of the presence
   region a voice lives in, with a decibel of makeup so the track still lands at its target — and
   **the duck** (`sv-ducker`, keyed by the voices after their riders and the Vocal offset): the music
-  steps back `duckDb` (3 dB) within 40 ms of a phrase's first word and comes back over 350 ms
+  steps back `duckDb` (4 dB since 10 Dec; 3 before) within 40 ms of a phrase's first word and comes back over 350 ms
   after its last — the voice in front without either having to be louder than it is.
 - **The voice leaves the engine through one node** (`AudioEngine.voice`): the FX chain's output (through
   the take recorder, which passes it on) feeds it, and the mesh (`vocalStream`), the stage mix
@@ -1198,7 +1227,19 @@ voice's band, the voice adding 8 dB to the mids and nothing to the whole.
   the take and, when strong, is remembered for the device and microphone (`sv.audio.rtt`,
   `AudioEngine.measuredDeviceMs`), and every later take and live mix on the device uses it (`deviceLatencyMs`
   prefers the measurement to the browser's figures). The review says which figure aligned the take and
-  keeps the nudge.
+  keeps the nudge. **Since 10 Dec the count-in measures it before every take** (`engine.countInClicks`,
+  `sync.ts countAlong`): with the count-in on, three clicks sound in the singer's ears 1.2 s apart (into `master`,
+  never the bus or the recording), the last 1.2 s before the kickstart, and the stage asks the singer to say
+  3 · 2 · 1 with them; the raw microphone is recorded meanwhile and read 0.3 s before the kickstart — the
+  first rise of 12 dB over the floor within 40–850 ms after each click is its answer (the singer's word; on speakers
+  the click itself), a click whose 120 ms before were already loud is 'busy', and the median of the largest group of
+  answers within 90 ms of each other (two at least) is the round trip: earphones out, singer, microphone in, measured
+  with the earphones that are on, before a note is sung. A Bluetooth hands-free microphone sits 300–500 ms behind and
+  no browser reports it (the owner's 9 Dec file: the voice half a second behind the music, Safari's figure 6 ms); the
+  figure is applied to the recording's hold on the track before the music enters its mix (`show.refreshRoundTrip`,
+  silent then), remembered for the device and microphone (`'count-in'`), and told ("Your earphones' delay: N ms —
+  the recording allows for it"). Nothing measured: the figures above, as before. A live meet does the same on a song
+  started from the top, the host's mix taking the figure and the mesh told for the next alignment plan.
 
 **What the browser's compressor really does** (measured in `tools/ci/audio-lab.mjs`; the Blink/WebKit
 kernel that Chrome, Edge, Safari and Firefox all run): `DynamicsCompressorNode` adds an **automatic
@@ -1258,7 +1299,18 @@ opens on EVIDENCE OF A VOICE — a period found by a normalized autocorrelation 
 (32 ms window, 75 Hz–1 kHz, two agreeing hops), or a level within 3 dB of the voice's own recent level,
 or a bright sibilant near it, or a transient — each standing 8 dB over the room's floor (the quietest
 the input has lately been); voiced evidence holds 150 ms, the rest 60 ms; without evidence the gain
-falls to −range (36 dB at full amount, 27 at the default) over 180 ms, opening again in 3 ms — so the
+falls to −range (36 dB at full amount, 27 at the default) over 180 ms, opening again in 3 ms. **10 Dec: it starts
+closed and knows nothing until it has heard a voice** — a period on two hops, or one hop at NSDF ≥ 0.8: until then
+the level and brightness rules are off (they compare with a guess) and a transient opens it only when dark, so a
+Bluetooth line opening with a hiss, a brush on the microphone, before the first word, stays down (the owner's 9 Dec
+file opened with those at singing level); `reset` on every microphone change. **It also measures the microphone's
+bandwidth** — on every hop whose energy above 2 kHz is over −75 dBFS, the energy above 11 kHz (eighth-order Butterworth high-passes) against the energy
+above 2 kHz, the 90th percentile over 6 s — and the engine judges a phone-call line from it (`inputBand`: under
+0.015 'phone', over 0.035 'full', 200 hops first): the chain is then fitted to the line (`setNarrowband`: a 7.2 kHz
+low-pass crossfaded in after the EQ, the presence boost capped at +2 dB, the high shelf and the exciter off, the
+gate's release 0.3 s to hide the headset's noise-reduction gaps) and the stage bar says "Phone-call microphone
+(name): thin sound, about half a second behind" with "Use this device's microphone" (`lib/mics.ts`: the device's own
+input, the earphones staying on for listening) or "Pick another microphone" — so the
 hiss of a phone's microphone, a fan, the street AND the singer's own breaths between phrases, which a
 level-based gate let through at the voice's level once the compressors and the riders had lifted them,
 are turned down whenever no voice is heard and are out of the way the moment one is; *Voice gate* in

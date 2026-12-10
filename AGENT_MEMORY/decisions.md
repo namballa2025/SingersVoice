@@ -3,6 +3,38 @@
 Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subject wins.
 
 ## Audio
+- **10 Dec — the earphones' delay is measured by the count-in, not guessed from the browser** (`countInClicks`,
+  `countAlong`; `audio-modes.md`): a Bluetooth hands-free line sits 300–500 ms behind and no browser reports it (the
+  owner's 9 Dec file: the voice half a second behind the music). The three clicks the singer counts along with are the
+  measurement — earphones out, singer, microphone in, with the earphones on, before a note is sung; the figure is applied
+  to the recording's hold before the music enters the mix and remembered for the device and microphone. On speakers the
+  clicks answer themselves. Nothing measured → the browser's figure, as before. The post-take `bleedOffset` stays as a
+  second line of defence; its ±600 ms search window is not de-aliased (a known gap: a round trip near 600 ms could be
+  read as −600 by it; the count-in's figure makes that case rare).
+- **10 Dec — the gate knows nothing until it has heard a voice**: its 'loud' and 'bright' rules compare with `singRef`,
+  a guess before any voice; the owner's file opened with the headset's hiss bursts lifted to singing level by them. Now
+  the gate starts closed, those rules wait for the first voice (a period on two hops, or one hop at NSDF ≥ 0.8), and a
+  transient before a voice opens it only when dark. The first phrase's onset is untouched (lab §0b: within 0.5 dB).
+- **10 Dec — the count-in is never in a file**: the show's recorder starts 1 s before the kickstart (not at the tap) and
+  the singer's own voice enters the mix from 0.15 s before the song's first beat in the mix's time (`armVocalAt`;
+  the saved vocal silenced before the same point). The breath on the beat is in; "three, two, one" is not.
+- **10 Dec — a phone-call microphone is judged by its spectrum and the chain fitted to it** (`bandRatio` in the gate:
+  energy above 11 kHz against above 2 kHz through eighth-order high-passes, 90th percentile over 6 s, on hops whose reference band is over −75 dBFS):
+  a 7.2 kHz low-pass, presence capped, high shelf and exciter off, a slower gate release — and the stage bar offers
+  the device's own microphone (the earphones stay on for listening). The sample-rate rule (a 16 kHz capture) stays.
+  Nothing is saved unless the singer taps the button.
+- **10 Dec — the music at −12.8 LUFS (+1.2 dB, the owner's "+15 %") and the Grand Studio plate on the track** (−13 dB
+  wet, 1.8 s, 260 Hz–6.5 kHz, +1 dB air at 9 kHz): a feedback delay network of native nodes (diffusion all-passes, eight
+  breathing damped lines, a Householder exchange), **not a convolver** — a ConvolverNode's long partitions run on a
+  browser thread of their own that a straining machine starves, and the broadcast's sound clicked with one in the
+  sandbox's live e2e (3–4 steps in 6 s where the commit before had 0); delays, filters and gains run on the audio thread
+  itself. The loudness within 0.2 LU of the plate off. **The duck 4 dB (was 3)**:
+  with the louder bed and the duck at 3 the voice fell to 1.7–2.5 LU over the music in the e2e's file (the sum into the
+  final limiter), so the bed ducks a decibel deeper under a phrase — where it sits as before — and is the full +1.2 dB
+  louder between phrases (lab §6: 3.2–5 LU); the singer's Track / Vocal controls remain; the ears untouched.
+- **10 Dec — the voice level reaches the worker's seat with the time it was read** (`feedWorker.ts voice`): a worker
+  busy with the model read a whole phrase's levels in one go and never saw the singer "on" for `onMs`; the push-in
+  now lands where the voice did (the e2e sandbox, two cores, starved the worker for seconds).
 - **24 Nov evening — the voice gate opens on evidence of a voice, not on a level** (`sv-gate`, `audio-modes.md`): a
   breath taken close to the microphone is as loud as quiet singing, and a level-based expander (threshold −34 dBFS /
   floor + 8) let the owner's breaths through at the voice's own level (PPD24_1.mp4, 01:33). Evidence: a period found
@@ -52,6 +84,12 @@ Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subj
   feed the mesh and the ears; the bus rider does the final publish level.
 
 ## Picture
+- **10 Dec — the camera is asked for 4:3 and the saved take is a quarter (not half) bigger than the show stage**
+  (`cameraSize` 1440×1080 / 960×720; `SOLO_SCALE` 1.25, the crown 8 % down): a phone's 4:3 sensor asked for 16:9 cuts
+  its top and bottom — the crown on a camera that sits low — and the 'solo' stage then magnified the cut-out 2.16×
+  (the owner's 24 Nov and 9 Dec recordings). The live performer display (the strip, the lyrics first) is untouched; the
+  recording's framing is the show's cut-out source from the camera's full picture. A head at the camera's top edge
+  gets the camera note 'top' ("Tilt your camera up a little"): no frame can show what the camera does not see.
 - **24 Nov evening — AUTOZOOM off = 'follow'**: the owner asked for head-to-chest framing kept "despite camera movement";
   'still' (the morning's default: framed once, the wide `STILL` margins, 6 s) let a bumped phone leave the singer off
   centre. 'follow' re-frames with one glide when the singer or the camera has moved beyond the seat's margins for 2.5 s;

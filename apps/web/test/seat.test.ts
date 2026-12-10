@@ -214,6 +214,34 @@ describe('the seat', () => {
     expect(seat.heard).toBe(false);
   });
 
+  it("'voice': readings read late keep their own time — a backlog of a phrase's levels, read in one go, is a phrase heard on time; a backlog older than `staleMs` is nothing", () => {
+    // 10 Dec: the worker that frames the picture was starved for seconds on a weak device and read a whole phrase's
+    // levels in one burst at the same instant — never `onMs` apart — so the singer was never "on" and no push-in came.
+    // The levels carry the time they were read (feedWorker.ts), and the seat's clocks run on those.
+    const seat = new Seat(W, H);
+    seat.framing = 'voice';
+    let t = feed(seat, 0, SEAT.settleMs + 300, jitter(STANDARD));
+    t += SEAT.glideMs + 100;
+    const held = seat.target!;
+    expect(seat.crop(t)).toEqual(held);
+    // The phrase sung from t to t+800 ms, its 17 readings read by the seat at t+900 all at once (their own times kept).
+    for (let x = t; x <= t + 800; x += 50) seat.voice(1, x);
+    expect(seat.heardAt(t + 900)).toBe(true);
+    expect(run(seat, t + 900, t + 900 + VOICE_ZOOM.inMs + 100).sh).toBeCloseTo(held.sh / VOICE_ZOOM.max, 0);
+    // The break's readings (quiet from t+1000), read late too: the close-up lets go `holdMs` after the quiet began, on the readings' clock.
+    for (let x = t + 1000; x <= t + 1000 + VOICE_ZOOM.holdMs + 100; x += 50) seat.voice(0, x);
+    expect(seat.heardAt(t + 1000 + VOICE_ZOOM.holdMs + 200)).toBe(false);
+    expect(run(seat, t + 2600, t + 2600 + VOICE_ZOOM.outMs * 2)).toEqual(held);
+    // A backlog older than `staleMs` says nothing about now: a phrase read 5 s late is not a singer heard now.
+    for (let x = t + 10_000; x <= t + 10_800; x += 50) seat.voice(1, x);
+    expect(seat.heardAt(t + 10_800 + VOICE_ZOOM.staleMs + 100)).toBe(false);
+    expect(run(seat, t + 10_800 + VOICE_ZOOM.staleMs + 100, t + 10_800 + VOICE_ZOOM.staleMs + 3000)).toEqual(held);
+    // Readings never run backwards: one stamped before the last keeps the last's time.
+    seat.voice(1, t + 20_000);
+    seat.voice(1, t + 19_000);
+    expect(seat.heardAt(t + 20_000 + VOICE_ZOOM.onMs + 10)).toBe(true);
+  });
+
   it('never settles on measurements that disagree', () => {
     const seat = new Seat(W, H);
     const t = feed(seat, 0, 6000, (tt) => (Math.floor(tt / 150) % 2 ? head(0.3, 0.6, 0.1) : head(0.6, 0.1, 0.3)));

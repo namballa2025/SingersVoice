@@ -18,7 +18,7 @@
  *        and what was measured) · error (a model attempt failed) · fail (the page takes the pipeline back) · peek
  */
 import { EXPOSURE_EVERY_MS, Exposure, personLuma } from './enhance.ts';
-import { cropFactor, distanceNote, measureMask, plausibleHead, Seat, visiblePart, type Framing, type PersonMeasure, type Picture } from './framing.ts';
+import { cameraNote, cropFactor, measureMask, plausibleHead, Seat, visiblePart, type CameraNote, type Framing, type PersonMeasure, type Picture } from './framing.ts';
 import { FrameStillness, workerStillnessContext } from './stillness.ts';
 import { alphaFromMaskPixels, drawCover, fillSoftCenterMask, MASK_H, MASK_W, MODEL_RETRY_MS, SEND_TIMEOUT_MS, TARGET_FPS, withTimeout } from './segmentCore.ts';
 
@@ -49,7 +49,7 @@ export interface FeedMeta {
   mode: FeedMode;
   maskMode: MaskMode;
   coverage: number;
-  note: 'close' | 'far' | null;
+  note: CameraNote;
   seatState: 'settling' | 'gliding' | 'held';
   gain: number;
   /** The last measurement of the singer, as a key (the page's stillness clock), or null. */
@@ -65,7 +65,9 @@ export type FeedOut =
   | { type: 'ready' }
   /** The worker cannot run the model here (no WebGL in a worker, a runtime that will not load): the page runs the pipeline itself. */
   | { type: 'fail'; why: string }
-  | { type: 'peek'; person: ImageBitmap; mask: ImageBitmap; framed: ImageBitmap; framedMask: ImageBitmap; about: Record<string, unknown> };
+  | { type: 'peek'; person: ImageBitmap; mask: ImageBitmap; framed: ImageBitmap; framedMask: ImageBitmap; about: Record<string, unknown> }
+  /** Support / tests: the answer to a 'ping' — how long the worker took to get to it (its queue), with the seat's voice clocks. */
+  | { type: 'pong'; sentAt: number; voice: ReturnType<Seat['voiceState']> | null };
 export type FeedIn =
   | FeedInit
   | { type: 'stream'; readable: ReadableStream<VideoFrame> }
@@ -74,10 +76,12 @@ export type FeedIn =
   | { type: 'pack'; on: boolean }
   /** The singer's choices (framing.ts), changed while running. */
   | { type: 'look'; picture: Picture; framing: Framing }
-  /** How loud the singer is (0..1 of the meter), for the voice's push-in. */
-  | { type: 'voice'; level: number }
+  /** How loud the singer is (0..1 of the meter), for the voice's push-in, and when it was read (epoch ms; feedWorker.ts). */
+  | { type: 'voice'; level: number; at: number }
   | { type: 'stop' }
-  | { type: 'peek' };
+  | { type: 'peek' }
+  /** Support / tests: answered at once with a 'pong' (the worker's responsiveness). */
+  | { type: 'ping'; sentAt: number };
 
 /** The feather of a close-up's bottom edge (`localFeed.ts` had these; the frame is framed here now). */
 const FEATHER_BELOW = 0.62;
@@ -195,7 +199,7 @@ class FeedPipeline {
   private lastLuma = 0;
   private lastHead: PersonMeasure['head'] | null = null;
   private measureKey: string | null = null;
-  private note: 'close' | 'far' | null = null;
+  private note: CameraNote = null;
   readonly seat: Seat;
   /** The singer cut out ('cutout') or their camera picture as it is ('camera'): the mask still finds them, for the frame alone. */
   picture: Picture = 'cutout';
@@ -472,7 +476,7 @@ class FeedPipeline {
     this.lastHead = trusted && found && plausibleHead(found) ? found.head : null;
     this.seat.sample(this.lastHead, now);
     const t = this.seat.target;
-    this.note = t ? distanceNote(cropFactor(t, this.o.height)) : null;
+    this.note = cameraNote(this.lastHead, t ? cropFactor(t, this.o.height) : null);
   }
 
   private measureLuma(now: number): void {
@@ -556,7 +560,7 @@ class FeedPipeline {
   async peek(): Promise<void> {
     const [person, mask, framed, framedMask] = await Promise.all([createImageBitmap(this.person), createImageBitmap(this.maskGrey), createImageBitmap(this.framed), createImageBitmap(this.framedMask)]);
     const seat = this.seat as unknown as { samples: unknown[]; target: unknown };
-    post({ type: 'peek', person, mask, framed, framedMask, about: { head: this.lastHead, measure: this.measureKey, mode: this.mode, maskMode: this.maskMode, seatSamples: seat.samples.length, seatTarget: seat.target, frame: this.frame, probed: this.lastProbedFrame } }, [person, mask, framed, framedMask]);
+    post({ type: 'peek', person, mask, framed, framedMask, about: { head: this.lastHead, measure: this.measureKey, mode: this.mode, maskMode: this.maskMode, seatSamples: seat.samples.length, seatTarget: seat.target, seatVoice: this.seat.voiceState(performance.now()), framing: this.seat.framing, frame: this.frame, probed: this.lastProbedFrame } }, [person, mask, framed, framedMask]);
   }
 
   setSink(writable: WritableStream<VideoFrame> | null): void {
@@ -633,11 +637,14 @@ self.onmessage = (e: MessageEvent<FeedIn>) => {
         pipeline?.setLook(m.picture, m.framing);
         break;
       case 'voice':
-        pipeline?.seat.voice(m.level);
+        pipeline?.seat.voice(m.level, Math.min(performance.now(), m.at - performance.timeOrigin));
         break;
       case 'peek':
         // Support / tests: the pipeline's canvases as they stand (what the model gave, the grey mask, the framed cut-out and its mask).
         if (pipeline) void pipeline.peek();
+        break;
+      case 'ping':
+        post({ type: 'pong', sentAt: m.sentAt, voice: pipeline ? pipeline.seat.voiceState(performance.now()) : null });
         break;
       case 'stop':
         pipeline?.stop();

@@ -32,8 +32,24 @@ export interface VoxForgeChain {
   readonly latencyFrames: number;
   /** How long the pitch stage holds the voice right now (ms, averaged over the last seconds): 0 while it passes the voice straight through. */
   readonly pitchDelayMs: number;
-  /** The voice gate as it stands (support / tests): the room it tracks, the gain it applies, whether it hears a voice, the voice's recent level. */
-  readonly gate: { floorDb: number; gainDb: number; voiced: boolean; singRef: number };
+  /**
+   * The voice gate as it stands (support / tests): the room it tracks, the gain it applies, whether it hears a voice, the
+   * voice's recent level, whether a voice has been heard at all — and the microphone's bandwidth as the gate measures it
+   * (10 Dec): `bandRatio`, the energy above 11 kHz against the energy above 2 kHz (its 90th percentile over six seconds;
+   * −1 until enough has been heard), `bandHops` how many hops went into it.
+   */
+  readonly gate: { floorDb: number; gainDb: number; voiced: boolean; singRef: number; heardVoice: boolean; bandRatio: number; bandHops: number };
+  /**
+   * The chain fitted to a narrowband microphone (10 Dec: a Bluetooth headset in hands-free mode — nothing over 7 kHz, a
+   * 16 kHz codec's grit over it): a low-pass at NARROWBAND_LPF_HZ (the codec's folding and hiss above the band gone), the
+   * exciter and the air shelf off (they would make sparkle out of codec noise), the presence boost capped, the gate's
+   * release slower (a compressed, noisy line pumps less). Off: the chain as the preset asks.
+   */
+  setNarrowband(on: boolean): void;
+  /** Whether the chain is fitted to a narrowband microphone right now. */
+  readonly narrowband: boolean;
+  /** Another microphone: the gate's bandwidth readings and the voice heard start over (the judgement in engine.ts too). */
+  resetInput(): void;
   /** The howl suppressor as it stands (support / tests): the notches in place and how many squeals it has caught. */
   readonly howl: { notches: { hz: number; db: number }[]; found: number };
   /** The howl suppressor on or off (support / the lab: a lone pure tone IS a squeal to it). On from the start. */
@@ -48,11 +64,17 @@ const dB = (v: number) => Math.pow(10, v / 20);
  * the chain's output (audio lab §0).
  */
 const GATE_RANGE_DB = 36;
+/** The narrowband fitting: where the low-pass sits (a phone-call line carries nothing over 7 kHz), the presence boost's cap, the gate's release. */
+export const NARROWBAND_LPF_HZ = 7200;
+const NARROWBAND_PRESENCE_MAX_DB = 2;
+const NARROWBAND_GATE_RELEASE_S = 0.3;
+const GATE_RELEASE_S = 0.18;
 /**
  * Web Audio's lowpass / highpass take their Q in DECIBELS (a resonance), not as a quality factor:
  * a Butterworth section (Q 0.7071) is −3.01 dB there. Two in a row make a Linkwitz-Riley split.
  */
 const BUTTERWORTH_Q_DB = 20 * Math.log10(Math.SQRT1_2);
+
 /**
  * Where a sung vocal leaves the chain (RMS): the rider steers every phrase toward this — hot enough that the mix
  * bus's own rider (to the publish voice, −9 K-weighted) has a few dB to add rather than a dozen, under the chain's
@@ -80,20 +102,23 @@ function saturationCurve(drive: number): Float32Array<ArrayBuffer> {
   return curve;
 }
 
-function makeImpulse(ctx: BaseAudioContext, decaySeconds: number, size: number): AudioBuffer {
+export function makeImpulse(ctx: BaseAudioContext, decaySeconds: number, size: number): AudioBuffer {
   const seconds = Math.min(5, Math.max(0.3, decaySeconds));
   const rate = ctx.sampleRate;
   const len = Math.floor(rate * seconds);
   const ir = ctx.createBuffer(2, len, rate);
-  // Larger rooms: darker tail and a slower build-up of early energy.
+  // Larger rooms: darker tail and a slower build-up of early energy. The noise is seeded (10 Dec): the same room every
+  // time, on every device — the labs and the e2es measure it.
   const dark = 0.15 + size * 0.6;
+  let seed = 0x2545f491;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
   for (let ch = 0; ch < 2; ch++) {
     const d = ir.getChannelData(ch);
     let lp = 0;
     for (let i = 0; i < len; i++) {
       const t = i / len;
       const env = Math.pow(1 - t, 2.2 + size * 2) * Math.exp(-3 * t);
-      const noise = Math.random() * 2 - 1;
+      const noise = rnd();
       lp += (noise - lp) * (1 - dark);
       const build = Math.min(1, i / (rate * (0.005 + size * 0.03)));
       d[i] = lp * env * build;
@@ -117,7 +142,7 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
   let gateNode: AudioWorkletNode | null = null;
   let howlNode: AudioWorkletNode | null = null;
   let pitchDelayMs = 0;
-  const gate = { floorDb: -90, gainDb: 0, voiced: false, singRef: -30 };
+  const gate: VoxForgeChain['gate'] = { floorDb: -90, gainDb: 0, voiced: false, singRef: -30, heardVoice: false, bandRatio: -1, bandHops: 0 };
   const howl: VoxForgeChain['howl'] = { notches: [], found: 0 };
   if (workletAvailable) {
     try {
@@ -145,12 +170,15 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     try {
       gateNode = new AudioWorkletNode(ctx, 'sv-gate', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
       gateNode.port.onmessage = (e: MessageEvent) => {
-        const m = e.data as { type?: string; floorDb?: number; gainDb?: number; voiced?: boolean; singRef?: number };
+        const m = e.data as { type?: string; floorDb?: number; gainDb?: number; voiced?: boolean; singRef?: number; heardVoice?: boolean; bandRatio?: number; bandHops?: number };
         if (m.type === 'gate') {
           gate.floorDb = m.floorDb ?? gate.floorDb;
           gate.gainDb = m.gainDb ?? gate.gainDb;
           gate.voiced = m.voiced ?? gate.voiced;
           gate.singRef = m.singRef ?? gate.singRef;
+          gate.heardVoice = m.heardVoice ?? gate.heardVoice;
+          gate.bandRatio = m.bandRatio ?? gate.bandRatio;
+          gate.bandHops = m.bandHops ?? gate.bandHops;
         }
       };
     } catch {
@@ -179,6 +207,16 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
   const hi = ctx.createBiquadFilter(); // air
   hi.type = 'highshelf';
   hi.frequency.value = 8000;
+  // The narrowband low-pass (setNarrowband): a second-order Butterworth at NARROWBAND_LPF_HZ beside a straight path, the
+  // two crossfaded (no latency on either, so nothing combs); the straight path alone when the chain is not fitted.
+  const nbLpf = ctx.createBiquadFilter();
+  nbLpf.type = 'lowpass';
+  nbLpf.frequency.value = NARROWBAND_LPF_HZ;
+  nbLpf.Q.value = BUTTERWORTH_Q_DB;
+  const nbDry = ctx.createGain();
+  const nbWet = ctx.createGain();
+  nbWet.gain.value = 0;
+  let narrowband = false;
 
   const comp = makeCompressor(ctx, workletAvailable);
   const makeup = ctx.createGain();
@@ -298,7 +336,9 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     last.connect(pitchNode);
     last = pitchNode;
   }
-  last.connect(hpf).connect(low).connect(lm).connect(mid).connect(pres).connect(hi).connect(comp.input);
+  last.connect(hpf).connect(low).connect(lm).connect(mid).connect(pres).connect(hi);
+  hi.connect(nbDry).connect(comp.input);
+  hi.connect(nbLpf).connect(nbWet).connect(comp.input);
   comp.output.connect(makeup).connect(pcIn);
   pcIn.connect(pcDryDelay).connect(pcDry).connect(pcOut);
   pcIn.connect(pcComp.input);
@@ -361,7 +401,9 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     rider.gain.setTargetAtTime(dB(riderDb), ctx.currentTime, 0.08);
   }, 50);
 
+  let params: VoxForgeParams | null = null;
   function apply(p: VoxForgeParams): void {
+    params = p;
     const t = ctx.currentTime;
     const ramp = 0.03;
     input.gain.setTargetAtTime(dB(p.inGain), t, ramp);
@@ -375,6 +417,7 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     if (gateNode) {
       gateNode.parameters.get('enabled')?.setValueAtTime(p.gtOn && p.gtAmt > 0 ? 1 : 0, t);
       gateNode.parameters.get('range')?.setTargetAtTime(GATE_RANGE_DB * Math.max(0, Math.min(1, p.gtAmt)), t, ramp);
+      gateNode.parameters.get('release')?.setValueAtTime(narrowband ? NARROWBAND_GATE_RELEASE_S : GATE_RELEASE_S, t);
     }
 
     hpf.frequency.setTargetAtTime(p.eqOn ? p.hpfHz : 20, t, ramp);
@@ -382,8 +425,10 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     lm.gain.setTargetAtTime(p.eqOn ? p.eqLm : 0, t, ramp);
     mid.gain.setTargetAtTime(p.eqOn ? p.eqMid : 0, t, ramp);
     pres.frequency.setTargetAtTime(p.presHz, t, ramp);
-    pres.gain.setTargetAtTime(p.eqOn ? p.eqPres : 0, t, ramp);
-    hi.gain.setTargetAtTime(p.eqOn ? p.eqHi : 0, t, ramp);
+    pres.gain.setTargetAtTime(p.eqOn ? (narrowband ? Math.min(p.eqPres, NARROWBAND_PRESENCE_MAX_DB) : p.eqPres) : 0, t, ramp);
+    hi.gain.setTargetAtTime(p.eqOn && !narrowband ? p.eqHi : 0, t, ramp);
+    nbWet.gain.setTargetAtTime(narrowband ? 1 : 0, t, ramp);
+    nbDry.gain.setTargetAtTime(narrowband ? 0 : 1, t, ramp);
 
     comp.set({ thresholdDb: p.compOn ? p.cThr : 0, kneeDb: 6, ratio: p.compOn ? p.cRat : 1, attackS: p.cAtk / 1000, releaseS: p.cRel / 1000, makeupDb: 0 }, t);
     makeup.gain.setTargetAtTime(p.compOn ? dB(p.cMk) : 1, t, ramp);
@@ -400,7 +445,7 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     dsHiGain.gain.setTargetAtTime(dsActive ? 1 : 0, t, ramp);
     dsComp.set({ thresholdDb: dsActive ? -18 - p.dsAmt * 12 : 0, kneeDb: 4, ratio: dsActive ? 2.5 + p.dsAmt * 4.5 : 1, attackS: 0.0005, releaseS: 0.04, makeupDb: 0 }, t);
 
-    exWet.gain.setTargetAtTime(p.exOn ? p.exAmt * 0.45 : 0, t, ramp);
+    exWet.gain.setTargetAtTime(p.exOn && !narrowband ? p.exAmt * 0.45 : 0, t, ramp);
     exDry.gain.setTargetAtTime(1, t, ramp);
 
     riderOn = p.rdOn && p.rdAmt > 0;
@@ -442,7 +487,7 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     } catch {
       /* already stopped */
     }
-    for (const n of [input, output, hpf, low, lm, mid, pres, hi, makeup, pcIn, pcDryDelay, pcDry, pcWet, pcOut, dsIn, dsBypassDelay, dsBypass, dsLo1, dsLo2, dsHi1, dsHi2, dsLoDelay, dsLoGain, dsHiGain, dsOut, exIn, exDryDelay, exDry, exHp, exWet, exOut, riderIn, rider, riderMeter, satIn, satDryDelay, satDry, satWet, satOut, chDry, chWet, chDelay, chOut, dlDry, dlWet, dlL, dlR, fbL, fbR, panL, panR, dlOut, rvDry, rvWet, preDelay, conv, safety.output]) n.disconnect();
+    for (const n of [input, output, hpf, low, lm, mid, pres, hi, nbLpf, nbDry, nbWet, makeup, pcIn, pcDryDelay, pcDry, pcWet, pcOut, dsIn, dsBypassDelay, dsBypass, dsLo1, dsLo2, dsHi1, dsHi2, dsLoDelay, dsLoGain, dsHiGain, dsOut, exIn, exDryDelay, exDry, exHp, exWet, exOut, riderIn, rider, riderMeter, satIn, satDryDelay, satDry, satWet, satOut, chDry, chWet, chDelay, chOut, dlDry, dlWet, dlL, dlR, fbL, fbR, panL, panR, dlOut, rvDry, rvWet, preDelay, conv, safety.output]) n.disconnect();
     for (const c of [comp, pcComp, dsComp, safety.limiter, exShaper, shaper]) c.disconnect();
     pitchNode?.disconnect();
     gateNode?.disconnect();
@@ -466,6 +511,20 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     howl,
     setHowl(on: boolean) {
       howlNode?.parameters.get('enabled')?.setValueAtTime(on ? 1 : 0, ctx.currentTime);
+    },
+    setNarrowband(on: boolean) {
+      if (on === narrowband) return;
+      narrowband = on;
+      if (params) apply(params);
+    },
+    get narrowband() {
+      return narrowband;
+    },
+    resetInput() {
+      gate.bandRatio = -1;
+      gate.bandHops = 0;
+      gate.heardVoice = false;
+      gateNode?.port.postMessage({ type: 'reset' });
     },
   };
 }

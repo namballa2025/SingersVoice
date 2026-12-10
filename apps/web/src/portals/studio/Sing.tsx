@@ -1,8 +1,9 @@
 import { createTrack, formatMs, nextSlot, planParts, singersLine, songTimeMs, SLOT_COLORS, type CatalogTrack, type JoinInvite, type SingerSlot, type TrackPackageV2 } from '@singersvoice/protocol';
 import { effect, useSignal } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { getEngine, noteName, type AudioEngine } from '../../audio/engine.ts';
-import { bleedOffset, lagIsStrong, monoOf } from '../../audio/sync.ts';
+import { COUNT_IN_LEAD_S, getEngine, noteName, type AudioEngine } from '../../audio/engine.ts';
+import { bleedOffset, COUNT_ALONG, lagIsStrong, monoOf } from '../../audio/sync.ts';
+import { encodeWav } from '../../lib/wav.ts';
 import { backgroundById, backgroundSrc, backgrounds, loadBackgrounds, StageBackground, BackgroundPicker, pickBackground } from '../../components/BackgroundPicker.tsx';
 import { isMyBackground, loadMyBackgrounds, myBackgrounds } from '../../lib/backgrounds.ts';
 import { ClipSheet } from '../../components/ClipSheet.tsx';
@@ -11,7 +12,7 @@ import { FxPanel, PresetChips } from '../../components/FxPanel.tsx';
 import { IcCamera, IcCameraOff, IcDownload, IcFlip, IcHeadphones, IcHome, IcImage, IcPause, IcPlay, IcShare, IcSkipBack, IcSliders, IcStop, IcTv, IcZoom } from '../../components/icons.tsx';
 import { KaraokeVideo } from '../../components/KaraokeVideo.tsx';
 import { CueDeck, LyricsPanel } from '../../components/LyricsPanel.tsx';
-import { LevelDot, MicStatus } from '../../components/MicStatus.tsx';
+import { LevelDot, MicStatus, PhoneMicNotice } from '../../components/MicStatus.tsx';
 import { EarsDelayNote, EarsLevel, MixBalance } from '../../components/MixBalance.tsx';
 import { SeekBar } from '../../components/SeekBar.tsx';
 import { SoundSettingsPanel, VoicePreview } from '../../components/SoundPreview.tsx';
@@ -34,8 +35,9 @@ import { appSettings, audioSettings, updateApp, updateAudio } from '../../state/
 import { Camera } from '../../video/camera.ts';
 import { closeCamera, openCameraKeepingMic, openMicWithCamera, releaseMicAfterSong, restartCamera } from '../../video/capture.ts';
 import { isPermissionDenied, mediaPermissions, permissionHelp } from '../../lib/permissions.ts';
+import type { CameraNote } from '../../video/framing.ts';
 import { AUTO_RESTART_EVERY_MS, LocalFeed, type FeedHealth } from '../../video/localFeed.ts';
-import { ShowRecorder } from '../../video/showRecorder.ts';
+import { ShowRecorder, VOCAL_ARM_BEFORE_S } from '../../video/showRecorder.ts';
 import { TakePlayback } from '../../audio/takePlayback.ts';
 import { StageCompositor } from '../../video/stage.ts';
 
@@ -286,6 +288,8 @@ export function Sing(props: { id?: string; joinId?: string }) {
   // few seconds), is restarted by itself — the camera alone, never the microphone or the song (capture.ts) — at most once in
   // AUTO_RESTART_EVERY_MS; the button on the strip does it any time.
   const [camHealth, setCamHealth] = useState<FeedHealth>('ok');
+  /** The feed's word on my camera (framing.ts cameraNote): sit back, come closer, tilt the camera up — or nothing. */
+  const [camNote, setCamNote] = useState<CameraNote>(null);
   /** The browser said no to the camera (its own setting): said on the stage, with the way back. */
   const [camBlocked, setCamBlocked] = useState(false);
   const autoRestartAt = useRef(0);
@@ -303,6 +307,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
   }, []);
   useEffect(() => {
     feed.onMode = (m) => setBlend(m);
+    feed.onNote = (n) => setCamNote(n);
     feed.attach(camOn ? camStream : null, true);
   }, [camStream, camOn]);
   // My picture and AUTOZOOM choices reach the feed live; my meter reaches the seat once the take runs (the push-in follows it only with AUTOZOOM on).
@@ -395,7 +400,9 @@ export function Sing(props: { id?: string; joinId?: string }) {
       await layers?.ready();
       await keepAwake(true);
 
-      const lead = app.countIn ? 3 : 0.6;
+      // The count-in (10 Dec): three clicks in the ears, 1.2 s apart, the singer counting with them — the round trip
+      // measured before the music (engine.ts countInClicks) and the recording's hold on the track set from it.
+      const lead = app.countIn ? COUNT_IN_LEAD_S : 0.6;
       const t0 = engine.ctx.currentTime + lead + 0.15;
       // Recorder runs from before the song starts; its first-frame clock gives the exact offset.
       const recStart = engine.recorder ? engine.recorder.start() : Promise.resolve(engine.ctx.currentTime);
@@ -404,14 +411,20 @@ export function Sing(props: { id?: string; joinId?: string }) {
       startedEpoch.current = Date.now() + Math.round((t0 - engine.ctx.currentTime) * 1000);
       void recStart;
 
-      // The show (my cut-out on the stage, with the mix) records from now, ahead of the kickstart: nothing of the first beat is lost to the recorder starting.
+      // The show (my cut-out on the stage, with the mix) records from a second before the kickstart: nothing of the first beat is lost
+      // to the recorder starting, and the count-in is not in the file — my voice enters its mix at the kickstart (armVocalAt).
       show.start(engine, t0);
+      show.armVocalAt(t0);
+      if (app.countIn)
+        void engine.countInClicks(t0).then((r) => {
+          if (r?.roundTripMs !== null && r?.roundTripMs !== undefined && show.refreshRoundTrip()) toast(`Your earphones' delay: ${r.roundTripMs} ms — the recording allows for it`, 'ok', 3500);
+        });
       player.onEnded = () => void finishRef.current(); // the latest finish, whatever render set it
       setPhase(app.countIn ? 'countdown' : 'playing');
       const tick = () => {
         const ctxNow = engine.ctx.currentTime;
         if (ctxNow < t0) {
-          setCountdown(Math.ceil(t0 - ctxNow));
+          setCountdown(Math.max(1, Math.ceil((t0 - ctxNow) / COUNT_ALONG.spacingS))); // 3 · 2 · 1 on the clicks
           layers?.sync(0, 0, false); // the earlier singers wait at their first frame
         } else {
           setCountdown(null);
@@ -542,10 +555,18 @@ export function Sing(props: { id?: string; joinId?: string }) {
       let pcm: Float32Array | null = null;
       if (engine.recorder?.recording) {
         const rec = await engine.recorder.stop();
-        vocal = rec.wav;
         sampleRate = rec.sampleRate;
         vocalOffsetMs = (rec.startCtxTime - origin) * 1000;
         pcm = rec.pcm;
+        // The count-in is not the performance: the vocal before the song's first beat (the singer counting with the clicks,
+        // the microphone's noises as it opened) is silence in the saved vocal — a join, a re-mix never hear it (10 Dec).
+        // The beat reaches the microphone a round trip after the kickstart; the voice is in from VOCAL_ARM_BEFORE_S
+        // before it, as in the show's mix (showRecorder.ts armVocalAt).
+        const preFrames = Math.round((origin + engine.roundTripMs / 1000 - VOCAL_ARM_BEFORE_S - rec.startCtxTime) * sampleRate);
+        if (preFrames > 0) {
+          pcm.fill(0, 0, Math.min(pcm.length, preFrames));
+          vocal = encodeWav([pcm], sampleRate);
+        } else vocal = rec.wav;
       } else {
         vocal = new Blob([], { type: 'audio/wav' });
       }
@@ -673,6 +694,23 @@ export function Sing(props: { id?: string; joinId?: string }) {
           {join && (
             <span class="chip ok" data-join-with>
               joining {singersLine(join.invite.layers)} · you are singer {stageSlot}
+            </span>
+          )}
+          <PhoneMicNotice
+            engine={engine}
+            onPicked={() => {
+              if (engine?.micOpen.value) void openMicWithCamera(engine, camera).catch((e) => toast(errorText(e), 'error'));
+            }}
+            onOpenSound={() => setFxOpen(true)}
+          />
+          {phase === 'countdown' && app.countIn && (
+            <span class="chip ok" data-count-along>
+              Say 3 · 2 · 1 with the clicks — that times your earphones for the recording
+            </span>
+          )}
+          {camOn && camNote && (
+            <span class="chip warn" data-cam-note={camNote}>
+              {camNote === 'top' ? 'Tilt your camera up a little — the top of your head is out of its picture' : camNote === 'close' ? 'Sit back a little — the stage shows what your camera sees' : 'Come a little closer to the camera'}
             </span>
           )}
           {camOn && blend === 'loading' && <span class="chip">blending you into the stage…</span>}
