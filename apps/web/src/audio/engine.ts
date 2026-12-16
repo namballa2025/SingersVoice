@@ -51,6 +51,9 @@ export const INPUT_RESYNC_MS = 40;
 export const INPUT_RESYNC_S = 1.3;
 /** WebKit's microphone-to-graph delay when the track gives no figure (ms): 20 ms pushes, three held before the first read (`inputLatencyMs`). */
 export const WEBKIT_INPUT_MS = 80;
+/** The roar (`watchRoar`): the processed voice's RMS at this and more (the chain's ceiling is −3 dBFS: a saturated signal, no voice's crest factor) for this many readings on end (10 a second) with the monitor on is a feedback loop. */
+export const ROAR_RMS = 0.35; // −9 dBFS
+export const ROAR_READINGS = 15; // 1.5 s
 /** The voice watch: the processed voice under this RMS (−80 dBFS) while the raw microphone peaks over LEVEL_SINGING is silence… */
 const VOICE_SILENT_RMS = 1e-4;
 /** …and this many readings in a row (100 ms each) of it, the processed voice is given up for the raw microphone. */
@@ -973,6 +976,7 @@ export class AudioEngine {
     let sum = 0;
     for (let i = 0; i < this.voiceBuf.length; i++) sum += this.voiceBuf[i]! * this.voiceBuf[i]!;
     const voiceRms = Math.sqrt(sum / this.voiceBuf.length);
+    this.watchRoar(voiceRms);
     if (rawPeak > LEVEL_SINGING && voiceRms < VOICE_SILENT_RMS) this.voiceSilentFor++;
     else this.voiceSilentFor = 0;
     if (this.voiceSilentFor < VOICE_SILENT_READINGS) return;
@@ -985,6 +989,28 @@ export class AudioEngine {
     this.trim.connect(this.voice);
     this.voiceFallback.value = 'Voice effects are off: the browser stopped processing your voice, so it goes out plain (reopen the mic to try the effects again)';
     console.warn('voice: the processed voice stayed silent while the microphone was sung into — the raw microphone goes out instead');
+  }
+
+  /**
+   * The roar (16 Dec, the owner's recordings of 03:49 and 05:40): the speakers in the microphone with Hear myself on —
+   * the voice out of the speakers into the microphone into the speakers — saturates the chain within a second of the
+   * music's start, and once saturated it is no longer the track (the loop watch has nothing to find in it) nor the
+   * count-in (over). Its signature is plain: the processed voice holds a SATURATED level — RMS within a few dB of the
+   * chain's own ceiling, a crest factor no voice has — for ROAR_S on end while the monitor is on. A singer's loudest
+   * note reaches the ceiling on its peaks, never with its RMS for that long. The breaker: the speakers heard, which
+   * turns Hear myself off and echo cancellation on through lib/listening.ts — the loop cannot stand without the monitor.
+   */
+  private roarFor = 0;
+  readonly roars = signal(0);
+  private watchRoar(voiceRms: number): void {
+    const monitorOn = this.monitor.gain.value > 0.05;
+    if (monitorOn && voiceRms >= ROAR_RMS) this.roarFor++;
+    else this.roarFor = 0;
+    if (this.roarFor >= ROAR_READINGS) {
+      this.roarFor = 0;
+      this.roars.value++;
+      reportSpeakersHeard(0, 1, 'roar');
+    }
   }
 
   applyFx(p: VoxForgeParams): void {

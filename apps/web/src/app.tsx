@@ -22,6 +22,7 @@ import { Club } from './screens/Club.tsx';
 import { Blocked } from './screens/Blocked.tsx';
 import { CouponGate } from './screens/CouponGate.tsx';
 import { AdminCoupons } from './screens/AdminCoupons.tsx';
+import { AdminDebug } from './screens/AdminDebug.tsx';
 import { Admin } from './screens/Admin.tsx';
 import { TvCodeLink, TvScreen } from './screens/Tv.tsx';
 import { Setup, Welcome } from './screens/Welcome.tsx';
@@ -163,6 +164,7 @@ export function App() {
           <Route path={r('/club')} component={guarded(() => <Club />)} />
           <Route path={r('/admin')} component={guarded(() => <Admin />)} />
           <Route path={r('/admin/coupons')} component={guarded(() => <AdminCoupons />)} />
+          <Route path={r('/admin/debug')} component={guarded(() => <AdminDebug />)} />
           <Route path={r('/settings')} component={guarded(() => <Settings />)} />
           <Route default component={NotFound} />
         </Router>

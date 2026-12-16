@@ -86,6 +86,16 @@ export interface SoundSettingsEntry {
   link?: string;
 }
 
+/** A session log in the Debug folder (lib/debugLog.ts, 16 Dec): `trial_<build>_<date>_<time>.txt`. */
+export interface DebugLogEntry {
+  id: string;
+  name: string;
+  createdAt: string;
+  bytes: number;
+  /** Where to open it (Drive's web link; none in the local store). */
+  link?: string;
+}
+
 /** A background in the singer's own store (the Backgrounds folder). */
 export interface BackgroundEntry {
   id: string;
@@ -168,6 +178,13 @@ export interface StorageProvider {
   /** A sound settings file written to the Config folder as `<name>.svsound.json` (a second save under the same name replaces it). */
   saveSoundSettings(name: string, value: unknown): Promise<SoundSettingsEntry>;
   deleteSoundSettings(id: string): Promise<void>;
+
+  /** The session logs (the Debug folder; lib/debugLog.ts, the Admin's Debug page): newest first. */
+  listDebugLogs(): Promise<DebugLogEntry[]>;
+  getDebugLog(id: string): Promise<string | null>;
+  /** A session log written as `<name>.txt`; with `existingId` the file's content is replaced (one file per visit, written again as it grows). */
+  saveDebugLog(name: string, text: string, existingId?: string): Promise<DebugLogEntry>;
+  deleteDebugLog(id: string): Promise<void>;
 
   /** The singer's own stage backgrounds (the Backgrounds folder; BackgroundPicker.tsx): newest first. */
   listBackgrounds(): Promise<BackgroundEntry[]>;

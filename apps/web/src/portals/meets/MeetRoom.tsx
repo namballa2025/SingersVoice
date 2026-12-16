@@ -37,6 +37,7 @@ import { recordAccess } from '../../lib/registry.ts';
 import { shareOrCopy } from '../../lib/download.ts';
 import { href, safeHref } from '../../lib/nav.ts';
 import { isIOS, keepAwake } from '../../lib/platform.ts';
+import { debugLog } from '../../lib/debugLog.ts';
 import { monitorOn, onSpeakers, watchOutputs } from '../../lib/listening.ts';
 import { errorText, toast } from '../../lib/toast.ts';
 import { canPublish as canPublishSignal } from '../../state/session.ts';
@@ -95,10 +96,14 @@ export function MeetRoom(props: { id: string }) {
     const onHide = () => session.away();
     window.addEventListener('pagehide', onHide);
     const stopWatching = watchOutputs(); // speakers or headphones (lib/listening.ts), kept fresh while in the room
+    debugLog.log('meet', { joined: props.id });
     return () => {
       gone = true;
       stopWatching();
       window.removeEventListener('pagehide', onHide);
+      debugLog.log('meet', 'left');
+      debugLog.unwatchEngine();
+      void debugLog.save('meet left');
       // Unmounted = you left the meet (Leave, another meet, sign-out): free the slot right away.
       void session.leave();
       camera.close();
@@ -152,8 +157,10 @@ export function MeetRoom(props: { id: string }) {
   const openMic = async (): Promise<AudioEngine> => {
     const engine = engineRef.current ?? getEngine();
     engineRef.current = engine;
+    debugLog.watch(engine);
     await engine.resume();
     await openMicWithCamera(engine, camera);
+    debugLog.log('latency', engine.latencyReport());
     return engine;
   };
   const [micBusy, setMicBusy] = useState(false);

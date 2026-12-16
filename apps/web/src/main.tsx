@@ -2,6 +2,7 @@ import { effect } from '@preact/signals';
 import { render } from 'preact';
 import { registerSW } from 'virtual:pwa-register';
 import { App } from './app.tsx';
+import { debugLog } from './lib/debugLog.ts';
 import { savesPending } from './lib/saveQueue.ts';
 import { toast } from './lib/toast.ts';
 import { applyUpdate, checkServerBuild, hardRoadTaken, serverBuild, sinceLastCheckMs, updateAvailable } from './lib/update.ts';
@@ -19,6 +20,7 @@ if (canonical && /^https:\/\/[a-z0-9.-]+$/i.test(canonical) && canonical !== loc
 
 const root = document.getElementById('app')!;
 root.innerHTML = '';
+debugLog.install(); // the session log (lib/debugLog.ts, 16 Dec): errors, toasts, settings and the listening state from here on
 render(<App />, root);
 
 // Service worker: offline shell + updates (lib/update.ts, 16 Dec). The worker is registered for a prompt, so the page

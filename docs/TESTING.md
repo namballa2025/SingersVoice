@@ -354,7 +354,10 @@ file (frame by frame, through the Performances player):
   microphone sings at −41 dBFS; the leveller's trim climbs from 0 to +18 dB and more within the first lines, the mix
   bus's voice sits at −16…−6 dBFS RMS all the same, the trim is remembered for the microphone (`sv.audio.trim`) and the
   next opening of it starts at the remembered figure. WebKit's capture ring (`inputBacklogMs`, `resyncInput`) is inert
-  on Chromium: backlog 0, no re-sync, the take's record 0 — the WebKit behaviour itself cannot be tested here.
+  on Chromium: backlog 0, no re-sync, the take's record 0 — the WebKit behaviour itself cannot be tested here. The
+  session log (`lib/debugLog.ts`): written to the device's Debug store at the end of the cancelled take, named
+  `trial_<build>_<date>_<time>`, with the take's start, the latency record, the engine's snapshots, the loop watch's
+  reports, the trim, the toasts and the listening state in it; the visit's log knows its file.
 - **The two listening modes on the stage**: with *Hear myself* on, the monitor's rider (PERFORMER MODE,
   `__svEngine.monitorOutDb`) is read beside the mix bus's voice meter (PUBLISH MODE, `__svShow.mixLevels()`)
   while the fake microphone sings — the ears within 3 dB of −15 (K-weighted), the bus's voice −13…−7 dBFS RMS

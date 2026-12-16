@@ -256,11 +256,12 @@ export const COUNT_ALONG: CountAlongRules = {
 /**
  * The same clicks read for one question only (16 Dec): did they come back out of the SPEAKERS into the microphone?
  * An answer from 4 ms on (a wired device's round trip can be under the 40 ms a person needs), none past 160 ms, two
- * of them within 30 ms of each other — and each over within `CLICK_HEARD_LENGTH_MS` (`lengthMs`): a click is a burst,
- * a counted word is not. `clicksBack` reads the result (engine.ts `countInClicks`).
+ * of them within 30 ms of each other — and each over within `CLICK_HEARD_LENGTH_MS` (`lengthMs`): a click is a burst
+ * (its 14 ms and the room's reverb after it), a counted word is not. `clicksBack` reads the result (engine.ts
+ * `countInClicks`).
  */
 export const CLICKS_HEARD: CountAlongRules = { ...COUNT_ALONG, minMs: 4, maxMs: 160, agreeMs: 30 };
-export const CLICK_HEARD_LENGTH_MS = 60;
+export const CLICK_HEARD_LENGTH_MS = 120; // (16 Dec, later: 60 was the click alone — a room's reverb lets its envelope fall 10 dB in 60–100 ms; a counted word stands 150 ms and more before any reverb)
 
 /**
  * The count-in's clicks back out of the speakers into the microphone — `result` read with the `CLICKS_HEARD` rules: their lag (ms), or null

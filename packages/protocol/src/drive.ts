@@ -15,9 +15,11 @@ export const DRIVE_TREE = {
   config: 'Config',
   backgrounds: 'Backgrounds',
   exports: 'Exports',
+  /** The session logs (lib/debugLog.ts, 16 Dec): one text file per visit, `trial_<build>_<date>_<time>.txt`, for support. */
+  debug: 'Debug',
 } as const;
 
-export type DriveFolderKey = 'root' | 'tracks' | 'yt' | 'performances' | 'temp' | 'config' | 'backgrounds' | 'exports';
+export type DriveFolderKey = 'root' | 'tracks' | 'yt' | 'performances' | 'temp' | 'config' | 'backgrounds' | 'exports' | 'debug';
 
 /** Folder paths relative to the root, in creation order. */
 export const DRIVE_FOLDER_PATHS: Record<DriveFolderKey, string[]> = {
@@ -29,6 +31,7 @@ export const DRIVE_FOLDER_PATHS: Record<DriveFolderKey, string[]> = {
   config: [DRIVE_TREE.config],
   backgrounds: [DRIVE_TREE.backgrounds],
   exports: [DRIVE_TREE.exports],
+  debug: [DRIVE_TREE.debug],
 };
 
 /** `appProperties` keys stamped on every file/folder the app creates. */
@@ -56,7 +59,9 @@ export type SvFileType =
   | 'performanceCutout'
   | 'config'
   | 'background'
-  | 'export';
+  | 'export'
+  /** A session log in the Debug folder (lib/debugLog.ts). */
+  | 'debugLog';
 
 export const CONFIG_FILES = {
   audioPlugin: 'audio_plugin_settings.json',

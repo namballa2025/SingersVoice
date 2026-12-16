@@ -620,6 +620,21 @@ accounts' master table: the plan and its end on the account's subscription row, 
 `services/control/test/app.test.ts` ("offers and promo codes"), `tools/ci/roles-e2e.mjs` (the
 admin adds an offer and a fee-void code; a singer's page shows the offer and the code opens the plan).
 
+## The session log (`lib/debugLog.ts`, Admin → Debug; 16 Dec)
+
+One text file per visit, `trial_<build>_<YYYY-MM-DD>_<HH-MM-SS>`, in the Debug folder of the singer's own store
+(`SingersVoice/Debug` in Drive when it is linked — stamped `svType=debugLog` — or the device's own store under
+`debug:` keys; the same on a phone). In it: the build, the device and browser, the settings as the visit starts
+and every change to them, the listening state (headphones / speakers, the guess, the microphone's own word on the
+speakers), every toast / error / warning, the count-in's reading, the loop watch's reports, the leveller's trim,
+the gate's report and the engine's figures every two seconds while a microphone is open, and every take's start,
+latency record, finish or cancel. Written at the end of every take, when a stage or a meet is left, every minute
+while a microphone is open, and from the Admin's **Debug** page (`/admin/debug`, super admins only), which lists
+the logs newest first with their Drive links (Copy link, Download, Delete) and this visit's own (Save the log now).
+The file is the owner's own store's — nothing is gathered on the service — and the link on that page is what they
+send with a report. `window.__svDebugLog` for support. Nothing here is load-bearing: a failed write is a line in
+the next one.
+
 ## Social: clips of saved performances posted
 
 `packages/protocol/src/social.ts`, `apps/web/src/lib/clip.ts`, `apps/web/src/components/ClipSheet.tsx`,

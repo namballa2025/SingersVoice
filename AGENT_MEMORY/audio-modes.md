@@ -390,10 +390,11 @@ the speakers, and that word wins.
 **Two pieces of physical evidence** (`lib/listening.ts` `speakersHeard`, `reportSpeakersHeard`, `loopEvidenceNeeded`):
 1. **The count-in's clicks back** (`sync.ts` `CLICKS_HEARD`, `clicksBack`; `engine.countInClicks`): the count-in's
    recording read a second time with rules for this one question — an answer from 4 ms on (a wired device's round trip
-   can be under the 40 ms a person needs), none past 160 ms, two within 30 ms of each other, and each over within 60 ms
-   (`CountAlongClick.lengthMs`: from the onset until the envelope first falls 10 dB under its peak — a click is a burst,
-   a counted word stands 150 ms and more). On speakers this says so before a note is sung; the latency measure
-   (`COUNT_ALONG`, unchanged) reads the same clicks as the device's round trip, as on 10 Dec.
+   can be under the 40 ms a person needs), none past 160 ms, two within 30 ms of each other, and each over within
+   120 ms (`CountAlongClick.lengthMs`: from the onset until the envelope first falls 10 dB under its peak — a click is
+   a burst and the room's reverb after it (05:40: 60 was the click alone; a room lets its envelope fall 10 dB in
+   60–100 ms), a counted word stands 150 ms and more). On speakers this says so before a note is sung; the latency
+   measure (`COUNT_ALONG`, unchanged) reads the same clicks as the device's round trip, as on 10 Dec.
 2. **The loop watch** (`public/worklets/loop-watch.js` 'sv-loop-watch'; `engine.makeLoopWatch`, `loopReport`): input 0
    the player's output (the track as it goes to the speakers — never the voice monitor, which the microphone always
    correlates with a chain's hold later), input 1 the microphone after `trim`. Two looks every second: the WHOLE BAND
@@ -581,3 +582,46 @@ add to the backlog instead — the record would show it), whether `resume()` com
 iOS. The studio e2e only shows the ring logic inert on Chromium (backlog 0, no re-sync). What the owner can read off
 the phone: the Sound sheet's delay note during a take ("N ms is this device (measured)" once they have counted the
 count-in; the "running behind" line before a take), the mic line's "auto level +N dB".
+
+## 16 Dec 2026, 05:40: the roar breaker and the session log (Trial12.mp4)
+
+The owner: "PC output is at its worst — looks like the audio is cracking the moment track started, and its reflecting
+on vocal feed too"; and "create a log for every session and download in drive with trial_version_date_time so we
+can inspect when I upload here for quicker debugging … make sure in mobile too, store under debug folder … As Admin,
+please ensure to share the file URL to me in Debug page on Admin interface only".
+
+**What the file showed** (60 s, the system's output captured): the chip "headphones" start to end, the count-in's
+three clicks at 1.0 / 2.2 / 3.4 s, and from the track's start (9.4 s) to the end a saturated feedback roar — RMS
+−1…−4 dBFS pinned at 0 dBFS, thousands of sample jumps a second, energy from the bass to 16 kHz (harmonics of a
+clipped loop; 94 / 188 Hz the fundamentals). The speakers in the microphone with Hear myself on, as in Trial 11 —
+and neither new piece of evidence fired: a saturated loop is no longer the TRACK (the loop watch's correlation has
+nothing to find in a signal that is mostly its own recirculation), and the clicks were not heard back (why, the log
+will say: the count-in's reading is in it now).
+
+**Done**:
+- **The roar breaker** (`engine.watchRoar`, in the leveller's 100 ms tick beside `watchVoice`): the processed voice's
+  RMS at `ROAR_RMS` −9 dBFS and more for `ROAR_READINGS` 15 readings on end (1.5 s) with the monitor on is a loop — the
+  chain's rider holds a voice near −16 dBFS RMS and its safety ceiling is −3, so no singer sits there for that long;
+  `reportSpeakersHeard(0, 1, 'roar')` latches the speakers mode (Hear myself off, echo cancellation on — the loop
+  cannot stand without the monitor), chip "speakers · heard", a warn toast "(a feedback loop, stopped)"; `engine.roars`
+  counts. A chip tapped back to headphones is believed and the breaker fires again within 1.5 s if the loop returns.
+  The clicks back and a roar — hard evidence — also make the CHOICE itself speakers (`appSettings.output`, kept): a
+  chosen "headphones" on a machine with speakers (Trial 12: "headphones" start to end) started every take in a loop;
+  the next visit now starts safe, and one tap undoes it.
+- **The session log** (`lib/debugLog.ts`): one text file per visit, `trial_<build>_<YYYY-MM-DD>_<HH-MM-SS>`, in the
+  store's Debug folder (`DRIVE_TREE.debug` 'Debug', svType `debugLog`; the device's own store under `debug:` keys when
+  Drive is not linked — the same code on the phone). In it: the build, the device, the settings and every change, the
+  listening state and the microphone's word on the speakers, every toast / error / warning, the count-in's reading,
+  the loop watch's reports, the trim, the gate's report and the engine's figures every 2 s while a microphone is open
+  (`watch(engine)` from Sing.tsx and MeetRoom.tsx), each take's start / latency record / finish / cancel. Written at
+  the end of every take, when a stage or a meet is left, every 60 s while a microphone is open, and from the Admin's
+  Debug page (`/admin/debug`, super admins only: this visit's log, Save the log now, every log newest first with its
+  Drive link, Copy link, Download, Delete; `screens/AdminDebug.tsx`; linked from the Admin page). `window.__svDebugLog`
+  for support. Nothing load-bearing: a failed write is a line in the next one.
+
+**Measured**: the studio e2e §9 — the log written to the device's Debug store at the end of a cancelled take, named
+trial_<build>_<date>_<time>, with the take's start, the latency record, the snapshots, the loop watch's reports, the
+trim, the toasts and the listening state in it, and the visit's log knowing its file. The roar breaker: not reachable
+in the e2e (no loop in a browser with a fake microphone); its rule is a level the chain cannot hold without a loop.
+**Not verifiable here**: the owner's room again — the next log will say what the count-in heard and what the loop
+watch read before the roar.

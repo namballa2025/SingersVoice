@@ -38,7 +38,7 @@ export async function refreshOutputGuess(): Promise<boolean | null> {
 }
 
 /** The microphone heard the speakers (the lag in ms, what said so, when); null until it has. */
-export const speakersHeard = signal<{ lagMs: number; how: 'clicks' | 'loop'; at: number } | null>(null);
+export const speakersHeard = signal<{ lagMs: number; how: 'clicks' | 'loop' | 'roar'; at: number } | null>(null);
 /** The singer said "headphones" after the speakers had been heard: the loop watch wants stronger evidence from then on. */
 let dismissedAt = 0;
 /**
@@ -55,13 +55,17 @@ export function loopEvidenceNeeded(): { hits: number; unconfirmed: number; corr:
  * so once; returns whether it took (the loop watch's word is not taken when the singer has dismissed one and the evidence
  * is not the stronger kind; the clicks are always taken).
  */
-export function reportSpeakersHeard(lagMs: number, corr: number, how: 'clicks' | 'loop'): boolean {
+export function reportSpeakersHeard(lagMs: number, corr: number, how: 'clicks' | 'loop' | 'roar'): boolean {
   if (how === 'loop' && dismissedAt && corr < loopEvidenceNeeded().corr) return false;
   const first = speakersHeard.peek() === null;
   speakersHeard.value = { lagMs, how, at: Date.now() };
+  // The clicks back and a roar are hard evidence: the choice itself becomes speakers (16 Dec, Trial 12 — a chosen
+  // "headphones" on a machine with speakers started every take in a loop), so the next visit starts safe; one tap undoes it.
+  if ((how === 'clicks' || how === 'roar') && appSettings.peek().output !== 'speakers') updateApp({ output: 'speakers' });
   if (first || dismissedAt) {
     dismissedAt = 0;
-    toast(`Your speakers reach the microphone (${how === 'clicks' ? 'the count-in came back' : 'the music is in it'}, ${lagMs} ms) — Hear myself is off and echo cancellation on. On headphones after all? Tap the speakers chip.`, 'info', 9000);
+    const why = how === 'clicks' ? `the count-in came back, ${lagMs} ms` : how === 'loop' ? `the music is in it, ${lagMs} ms` : 'a feedback loop, stopped';
+    toast(`Your speakers reach the microphone (${why}) — Hear myself is off and echo cancellation on. On headphones after all? Tap the speakers chip.`, how === 'roar' ? 'warn' : 'info', 9000);
   }
   return true;
 }

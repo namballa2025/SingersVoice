@@ -3,6 +3,15 @@
 Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subject wins.
 
 ## Audio
+- **16 Dec (05:40) — a saturated voice with the monitor on is a loop, whatever the loop watch says** (`engine.watchRoar`):
+  the loop watch needs the track in the microphone, and a saturated loop is mostly its own recirculation; the clicks
+  need a quiet count-in. The breaker reads the one thing a loop always does — the processed voice held at a level the
+  chain's rider and ceiling never let a singer hold (RMS ≥ −9 dBFS for 1.5 s) — and cuts the monitor. A belted note
+  that trips it costs one tap on the chip; a loop that does not trip it costs the take.
+- **16 Dec (05:40) — the session log lives in the singer's own store, listed to the admin** (`lib/debugLog.ts`): the
+  Debug folder of the Drive the singer linked (or the device's store), never the service — the owner tests on their
+  own devices and the file link on the Admin's Debug page is what they send; nothing of other singers' sessions is
+  gathered anywhere.
 - **16 Dec (04:11) — WebKit's microphone is anchored anew by a pause, not by a second capture** (`engine.resyncInput`):
   Safari's capture ring never catches up after a stall (WebKit source: `provideInput` reads one quantum per quantum
   and `AudioSampleDataSource` re-anchors only outside the ring), so the owner's iPhone heard its own voice half a

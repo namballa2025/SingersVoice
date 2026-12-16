@@ -116,6 +116,17 @@ export function Admin() {
       <div class="stack" data-admin>
         <AdminLive />
         <AdminSocial />
+        <section class="card stack pad-sm" id="debug" data-debug-link>
+          <div class="row between wrap">
+            <div>
+              <h3 style="margin:0">Debug</h3>
+              <div class="small muted">The session logs — one text file per visit (trial_build_date_time) in the Debug folder of your store, written at the end of every take: what the stage saw, for support.</div>
+            </div>
+            <a class="btn" href={href('/admin/debug')}>
+              Open Debug
+            </a>
+          </div>
+        </section>
         <section class="card stack pad-sm" id="coupons" data-coupons-link>
           <div class="row between wrap">
             <div>

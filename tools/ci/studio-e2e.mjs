@@ -1076,6 +1076,41 @@ try {
     // WebKit's microphone ring (16 Dec, the iPhone): nothing of it on this browser — no backlog read, no re-sync done, the latency record saying 0.
     const ring = await pq.evaluate(async () => ({ backlog: window.__svEngine.inputBacklogMs, resynced: await window.__svEngine.resyncInput(), report: window.__svEngine.latencyReport().inputBacklogMs, resyncs: window.__svEngine.latencyReport().inputResyncs, state: window.__svEngine.ctx.state }));
     check(ring.backlog === 0 && ring.resynced === false && ring.report === 0 && ring.resyncs === 0 && ring.state === 'running', `the microphone's backlog (WebKit's ring) is nothing here: ${JSON.stringify(ring)}`);
+    // The session log (lib/debugLog.ts, 16 Dec): written to the store's Debug folder (the device's own store here) at the
+    // end of the cancelled take, named trial_<build>_<date>_<time>, with the take, the latency record, the engine's
+    // snapshots and the loop watch's reports in it; this visit's log carries the file's id once written.
+    await wait(6000); // (a few seconds of the take: snapshots every 2 s, the loop watch's reports every second)
+    await pq.locator('[data-cancel-take]').click();
+    await pq.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
+    const logged = await until(async () => {
+      const r = await pq.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const req = indexedDB.open('singersvoice');
+            req.onsuccess = () => {
+              const tx = req.result.transaction('config', 'readonly');
+              const keys = tx.objectStore('config').getAllKeys();
+              tx.oncomplete = async () => {
+                // (every page load is a visit with a log of its own: this page's is the one its file id names)
+                const mine = window.__svDebugLog.state.fileId;
+                const ks = (keys.result ?? []).map(String).filter((k) => k.startsWith('debug:'));
+                if (!mine || !ks.includes(mine)) return resolve(null);
+                const tx2 = req.result.transaction('config', 'readonly');
+                const get = tx2.objectStore('config').get(mine);
+                tx2.oncomplete = () => resolve({ key: mine, logs: ks.length, text: get.result?.text ?? '', state: { name: window.__svDebugLog.state.name, fileId: mine, lines: window.__svDebugLog.state.lines } });
+                tx2.onerror = () => resolve(null);
+              };
+              tx.onerror = () => resolve(null);
+            };
+            req.onerror = () => resolve(null);
+          }),
+      );
+      return r && /save: take cancelled/.test(r.text) ? r : null;
+    }, 20000);
+    const has = (re) => Boolean(logged && re.test(logged.text));
+    check(logged !== null && /^debug:trial_[0-9a-z]+_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/.test(logged.key), `the session log written to the device's Debug store at the end of the take: ${logged?.key} (${logged?.state?.lines} lines; ${logged?.logs} visits' logs in the store)`);
+    check(has(/take: \{"start":true/) && has(/latency: \{"userAgent"/) && has(/snap: \{"t":/) && has(/loop: \{"corr"/) && has(/trim: /) && has(/toast: ok: Take cancelled/) && has(/listening: /), `…with the take's start, the latency record, the engine's snapshots, the loop watch's reports, the trim, the toasts and the listening state in it`);
+    check(logged !== null && logged.state.name === logged.key.replace(/^debug:/, ''), `…and this visit's log is the file it names (${logged?.state?.name})`);
     check(errs3.length === 0, `the quiet microphone's browser: no page errors (${errs3.join(' | ')})`);
     await browser3.close();
   }

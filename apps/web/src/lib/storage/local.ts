@@ -5,7 +5,7 @@
 import { normalizeTrack, singersLine, type PerformanceManifest, type TrackPackageV2 } from '@singersvoice/protocol';
 import { idb, STORES } from '../idb.ts';
 import { storageEstimate } from '../platform.ts';
-import type { BackgroundEntry, LoadedPerformance, LoadedTrack, PerformanceFiles, PerformanceStream, PerformanceSummary, Progress, ProviderLinks, SoundSettingsEntry, StorageProvider, TrackSummary } from './types.ts';
+import type { BackgroundEntry, DebugLogEntry, LoadedPerformance, LoadedTrack, PerformanceFiles, PerformanceStream, PerformanceSummary, Progress, ProviderLinks, SoundSettingsEntry, StorageProvider, TrackSummary } from './types.ts';
 
 /** A sound settings file on this device: under the config store as `sound:<name>`. */
 interface SoundRecord {
@@ -23,6 +23,12 @@ interface BackgroundRecord {
 }
 const SOUND_PREFIX = 'sound:';
 const BACKGROUND_PREFIX = 'background:';
+const DEBUG_PREFIX = 'debug:';
+interface DebugRecord {
+  name: string;
+  createdAt: string;
+  text: string;
+}
 
 interface TrackRecord {
   track: TrackPackageV2;
@@ -262,6 +268,34 @@ export class LocalProvider implements StorageProvider {
   }
 
   async deleteSoundSettings(id: string): Promise<void> {
+    await idb.del(STORES.config, id);
+  }
+
+  // ---------- Session logs (lib/debugLog.ts): kept in the config store under a prefix; downloadable from the Admin's Debug page ----------
+
+  async listDebugLogs(): Promise<DebugLogEntry[]> {
+    const keys = (await idb.keys(STORES.config)).map(String).filter((k) => k.startsWith(DEBUG_PREFIX));
+    const out: DebugLogEntry[] = [];
+    for (const k of keys) {
+      const r = await idb.get<DebugRecord>(STORES.config, k);
+      if (r) out.push({ id: k, name: r.name, createdAt: r.createdAt, bytes: r.text.length });
+    }
+    return out.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  }
+
+  async getDebugLog(id: string): Promise<string | null> {
+    return (await idb.get<DebugRecord>(STORES.config, id))?.text ?? null;
+  }
+
+  async saveDebugLog(name: string, text: string, existingId?: string): Promise<DebugLogEntry> {
+    const id = existingId ?? `${DEBUG_PREFIX}${name}`;
+    const existing = await idb.get<DebugRecord>(STORES.config, id);
+    const createdAt = existing?.createdAt ?? new Date().toISOString();
+    await idb.put(STORES.config, id, { name, createdAt, text } satisfies DebugRecord);
+    return { id, name, createdAt, bytes: text.length };
+  }
+
+  async deleteDebugLog(id: string): Promise<void> {
     await idb.del(STORES.config, id);
   }
 

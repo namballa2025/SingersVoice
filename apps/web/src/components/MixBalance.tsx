@@ -129,7 +129,7 @@ export function ListeningChoice(props: { compact?: boolean }) {
           <IcHeadphones size={16} /> Headphones
         </button>
         {guessed && <span class="small muted">({outputGuess.value === null ? 'headphones until the browser says otherwise' : "the browser's guess"})</span>}
-        {heard && <span class="small muted">(the microphone hears your speakers: {heard.how === 'clicks' ? 'the count-in came back' : 'the music is in it'}, {heard.lagMs} ms)</span>}
+        {heard && <span class="small muted">(the microphone hears your speakers: {heard.how === 'clicks' ? `the count-in came back, ${heard.lagMs} ms` : heard.how === 'loop' ? `the music is in it, ${heard.lagMs} ms` : 'a feedback loop was stopped'})</span>}
       </div>
       {!props.compact && (
         <span class="small muted">
@@ -147,7 +147,7 @@ export function ListeningChip() {
   const speakers = onSpeakers.value;
   const heard = speakersHeard.value;
   return (
-    <button class={`chip ${heard ? 'warn' : ''}`} type="button" data-listening-chip={speakers ? 'speakers' : 'headphones'} data-listening-heard={heard ? heard.how : undefined} title={heard ? `The microphone hears your speakers (${heard.lagMs} ms): Hear myself is off and echo cancellation on. Tap only if you are really on headphones.` : speakers ? "On speakers: the music is kept out of your recording, Hear myself is off. Tap if you're on headphones." : "On headphones: Hear myself is yours. Tap if you're on speakers."} onClick={() => setOutput(speakers ? 'headphones' : 'speakers')}>
+    <button class={`chip ${heard ? 'warn' : ''}`} type="button" data-listening-chip={speakers ? 'speakers' : 'headphones'} data-listening-heard={heard ? heard.how : undefined} title={heard ? `The microphone hears your speakers (${heard.how === 'roar' ? 'a feedback loop was stopped' : `${heard.lagMs} ms`}): Hear myself is off and echo cancellation on. Tap only if you are really on headphones.` : speakers ? "On speakers: the music is kept out of your recording, Hear myself is off. Tap if you're on headphones." : "On headphones: Hear myself is yours. Tap if you're on speakers."} onClick={() => setOutput(speakers ? 'headphones' : 'speakers')}>
       {speakers ? <IcSpeaker size={14} /> : <IcHeadphones size={14} />} {speakers ? (heard ? 'speakers · heard' : 'speakers') : 'headphones'}
     </button>
   );

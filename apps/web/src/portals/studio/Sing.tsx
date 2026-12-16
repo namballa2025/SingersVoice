@@ -43,6 +43,7 @@ import { AUTO_RESTART_EVERY_MS, LocalFeed, type FeedHealth } from '../../video/l
 import { ShowRecorder, VOCAL_ARM_BEFORE_S } from '../../video/showRecorder.ts';
 import { TakePlayback } from '../../audio/takePlayback.ts';
 import { StageCompositor } from '../../video/stage.ts';
+import { debugLog } from '../../lib/debugLog.ts';
 
 type Phase = 'loading' | 'ready' | 'starting' | 'countdown' | 'playing' | 'paused' | 'finishing' | 'review';
 export type { TakeResult };
@@ -155,6 +156,8 @@ function partFor(join: JoinMaterial, singerCount: number): number {
  */
 export function Sing(props: { id?: string; joinId?: string }) {
   const [phase, setPhase] = useState<Phase>('loading');
+  const phaseRef = useRef<Phase>('loading');
+  phaseRef.current = phase;
   const [loaded, setLoaded] = useState<LoadedTrack | null>(null);
   const [join, setJoin] = useState<JoinMaterial | null>(null);
   const [loading, setLoading] = useState<{ label: string; fraction: number } | null>(null);
@@ -188,6 +191,15 @@ export function Sing(props: { id?: string; joinId?: string }) {
     (window as unknown as { __svShow?: ShowRecorder }).__svShow = show;
     (window as unknown as { __svCamera?: Camera }).__svCamera = camera;
   }, [feed, show, camera]);
+  // The session log (lib/debugLog.ts, 16 Dec): the engine watched while this stage is on, the file written when it is left.
+  useEffect(() => {
+    debugLog.log('stage', { sing: props.id ?? null, join: props.joinId ?? null });
+    return () => {
+      debugLog.log('stage', 'left');
+      debugLog.unwatchEngine();
+      void debugLog.save('stage left');
+    };
+  }, []);
   const [blend, setBlend] = useState<'loading' | 'model' | 'oval' | 'off'>('off');
   const startedEpoch = useRef(0);
   const raf = useRef(0);
@@ -397,6 +409,8 @@ export function Sing(props: { id?: string; joinId?: string }) {
       const engine = engineRef.current ?? getEngine();
       engineRef.current = engine;
       (window as unknown as { __svEngine?: AudioEngine }).__svEngine = engine; // support / e2e hook
+      debugLog.watch(engine, () => ({ mix: show.mixLevels(), phase: phaseRef.current, tMs: Math.round(tMs.value) }));
+      debugLog.log('take', { start: true, track: loaded.track.title, join: Boolean(join), countIn: app.countIn, preset: audio.activePresetId, monitor: audio.monitor, backingGain: audio.backingGain, monitorDb: audio.monitorDb, output: app.output });
       await engine.resume(); // inside the tap gesture
       await openMicWithCamera(engine, camera); // on iOS the camera comes with it: one capture per page there
       const player = engine.player!;
@@ -411,6 +425,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
       // ears and in the recording at the device's real delay, not half a second late. A 1.3 s pause only when needed.
       await engine.resyncInput();
 
+      debugLog.log('latency', engine.latencyReport());
       // The count-in (10 Dec): three clicks in the ears, 1.2 s apart, the singer counting with them — the round trip
       // measured before the music (engine.ts countInClicks) and the recording's hold on the track set from it.
       const lead = app.countIn ? COUNT_IN_LEAD_S : 0.6;
@@ -560,6 +575,8 @@ export function Sing(props: { id?: string; joinId?: string }) {
       tMs.value = 0;
       setPhase('ready');
       toast('Take cancelled — nothing was saved', 'ok', 4000);
+      debugLog.log('take', { cancelled: true, leaveTo });
+      void debugLog.save('take cancelled');
       go(leaveTo);
     }
   };
@@ -653,9 +670,13 @@ export function Sing(props: { id?: string; joinId?: string }) {
       setHeardShift(heard);
       setTake({ vocal, video, cutout, dry, ...(captured ? { audio: captured } : {}), storedTakeId, durationMs, vocalOffsetMs: Math.round(vocalOffsetMs), videoOffsetMs: videoOffsetMs === null ? null : Math.round(videoOffsetMs), cutoutOffsetMs, latencyCompMs, sampleRate, startedAtEpochMs: startedEpoch.current });
       setPhase('review');
+      debugLog.log('take', { finished: true, durationMs, vocalOffsetMs: Math.round(vocalOffsetMs), latencyCompMs, heardShiftMs: heard, capture: captured ?? null });
+      void debugLog.save('take finished');
     } catch (e) {
       toast(errorText(e), 'error', 8000);
       setPhase('ready');
+      debugLog.log('take', { failed: errorText(e) });
+      void debugLog.save('take failed');
     }
   };
   finishRef.current = finish;

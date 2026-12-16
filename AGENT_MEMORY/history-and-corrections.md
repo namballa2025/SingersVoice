@@ -2,6 +2,19 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026, 05:40 — Trial12.mp4: the roar from the track's first beat; the session log asked for
+- The owner: "PC output is at its worst — looks like the audio is cracking the moment track started, and its
+  reflecting on vocal feed too"; "create a log for every session and download in drive with trial_version_date_time
+  … make sure in mobile too, store under debug folder … share the file URL to me in Debug page on Admin interface
+  only"; "Will update on mobile output soon".
+- What the file showed: the chip "headphones" throughout, the speakers in the room, Hear myself on — a saturated
+  feedback roar from the track's start (9.4 s) to the end, pinned at 0 dBFS. Neither the clicks nor the loop watch
+  fired: a saturated loop is not the track any more, and the clicks' reading is unknown (the log will carry it).
+- Done (`audio-modes.md` "16 Dec 2026, 05:40"): the roar breaker (`engine.watchRoar`: the processed voice saturated
+  for 1.5 s with the monitor on → the speakers heard, Hear myself off, echo cancellation on); the session log
+  (`lib/debugLog.ts`, the Debug folder in Drive or the device's store, `trial_<build>_<date>_<time>`, the Admin's
+  Debug page with links and downloads).
+
 ## 16 Dec 2026, 04:11 — the iPhone: the vocal 25 % quiet, the voice half a second late (Safari, wired headset)
 - The owner: "on Mobile, the audio of vocal need to be bumped by 25 % and the latency of self vocal need to be more
   accurate — I hear my voice after 0.5 seconds later, please ensure both are aligned. This entire thing I mentioned

@@ -137,9 +137,9 @@ describe('DriveProvider (fake Drive v3)', () => {
   it('many callers asking for the tree at once make every folder exactly once', async () => {
     const p = new DriveProvider(() => token, 'sub1');
     await Promise.all([p.ready(), p.ready(), p.listTracks(), p.ready()]);
-    for (const name of ['SingersVoice', 'Tracks', 'YT', 'Performances', 'Temp']) expect(folders(name)).toHaveLength(1);
+    for (const name of ['SingersVoice', 'Tracks', 'YT', 'Performances', 'Temp', 'Debug']) expect(folders(name)).toHaveLength(1);
     expect(folders('Live')).toHaveLength(0); // one level: performances are files straight under Performances
-    expect(drive.calls.filter((c) => c.startsWith('POST /drive/v3/files')).length).toBe(8); // root + 7 folders (Tracks/YT among them), no repeats
+    expect(drive.calls.filter((c) => c.startsWith('POST /drive/v3/files')).length).toBe(9); // root + 8 folders (Tracks/YT among them; Debug since 16 Dec), no repeats
     expect(folders('YT')[0]!.parents).toEqual([folders('Tracks')[0]!.id]);
   });
 

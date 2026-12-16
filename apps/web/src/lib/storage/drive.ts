@@ -7,7 +7,7 @@
  *     Performances/Live|Offline/<date time song · meet [meet id] (id)>/manifest.json + vocal.wav + <song · meet · date time>.mp4
  *     Temp/<same as above, deleted after 7 days unless kept>
  *     Config/audio_plugin_settings.json, app_settings.json
- *     Backgrounds/, Exports/
+ *     Backgrounds/, Exports/, Debug/ (the session logs, lib/debugLog.ts: trial_<build>_<date>_<time>.txt)
  *
  * Every file carries appProperties (svType, svId, …) so lists are one query, independent of names.
  * Uploads: multipart for small JSON, resumable (8 MiB chunks, resume on 308/network error) for media;
@@ -32,7 +32,7 @@ import {
 import { extFromMime } from '../decode.ts';
 import { AuthExpiredError, freshToken, type GoogleToken } from '../google.ts';
 import { md5Blob } from '../md5.ts';
-import type { BackgroundEntry, LoadedPerformance, PerformanceFiles, LoadedTrack, PerformanceStream, PerformanceSummary, Progress, ProviderLinks, SoundSettingsEntry, StorageProvider, TrackSummary } from './types.ts';
+import type { BackgroundEntry, DebugLogEntry, LoadedPerformance, PerformanceFiles, LoadedTrack, PerformanceStream, PerformanceSummary, Progress, ProviderLinks, SoundSettingsEntry, StorageProvider, TrackSummary } from './types.ts';
 
 /** Google's API host — or, for the browser tests only, a fake standing in for it (`sv.googleApiBase` on the device). */
 const GOOGLE_API = (() => {
@@ -1051,6 +1051,43 @@ export class DriveProvider implements StorageProvider {
   }
 
   async deleteSoundSettings(id: string): Promise<void> {
+    await this.ready();
+    await this.req(`${API}/files/${id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
+  }
+
+  // ---------- Session logs (lib/debugLog.ts, 16 Dec): Debug/<name>.txt, stamped svType=debugLog ----------
+
+  private debugEntry(f: DriveFile): DebugLogEntry {
+    return { id: f.id, name: f.name.replace(/\.txt$/, ''), createdAt: f.createdTime ?? '', bytes: Number(f.size ?? 0), link: f.webViewLink };
+  }
+
+  async listDebugLogs(): Promise<DebugLogEntry[]> {
+    await this.ready();
+    const files = await this.list(`appProperties has { key='${APP_PROPS.type}' and value='debugLog' } and trashed=false`);
+    return files.map((f) => this.debugEntry(f)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  }
+
+  async getDebugLog(id: string): Promise<string | null> {
+    await this.ready();
+    return this.download(id)
+      .then((b) => b.text())
+      .catch(() => null);
+  }
+
+  async saveDebugLog(name: string, text: string, existingId?: string): Promise<DebugLogEntry> {
+    await this.ready();
+    const blob = new Blob([text], { type: 'text/plain' });
+    if (existingId) {
+      try {
+        return this.debugEntry(await this.replaceContent(existingId, blob));
+      } catch {
+        /* the file is gone (deleted by hand): a new one */
+      }
+    }
+    return this.debugEntry(await this.upload(`${safeName(name)}.txt`, blob, this.folder('debug'), { [APP_PROPS.type]: 'debugLog', [APP_PROPS.id]: name }));
+  }
+
+  async deleteDebugLog(id: string): Promise<void> {
     await this.ready();
     await this.req(`${API}/files/${id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
   }
