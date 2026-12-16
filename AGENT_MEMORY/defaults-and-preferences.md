@@ -1,10 +1,13 @@
 # Defaults and preferences
 
-Updated 10 Dec 2026. Read before changing any default. A default is what a new singer gets; a singer's own
+Updated 15 Dec 2026. Read before changing any default. A default is what a new singer gets; a singer's own
 setting replaces it and is kept (device localStorage + the Config folder in Drive), except where a dated
 migration below says otherwise.
 
 ## Audio (see `audio-modes.md` for the why)
+
+- The take's files (15 Dec): the vocal 16-bit, the dry original 24-bit, both 48 kHz mono (the engine's rate; a browser
+  that cannot run at 48 kHz records at its own rate and the manifest says which).
 
 | Setting | Default | Where |
 |---|---|---|
@@ -56,6 +59,10 @@ browser still allows the device; a blocked device is said so on the stage with t
   change (`SingersVoice/Config/app_settings.json`, `audio_plugin_settings.json`), "Save my sound" writes now.
 - At start: localStorage at once; signed in to Drive the Config copy is pulled and the **newer copy wins, file by
   file** (`updatedAt` on both files; `restoreSettingsAtStart`, `pullSettings`); a newer local copy is pushed up.
+- A take while it is sung (15 Dec): `takes/<id>/{wet.pcm, dry.pcm, journal.bin, meta.json}` in the origin-private file
+  system of the browser profile (`audio/takeStore.worker.ts`); removed once the take is saved, cancelled or restarted;
+  a left-behind take is offered on the Studio page until saved or discarded. Per browser profile, never synced.
+  `sv.audio.losslessCapture` = `'0'` turns the writer off (support's rollback; no UI).
 - Migrations live in `settings.ts` `migrateApp` (`framingV2`, `autozoomV1`, `autozoomV2`, `mixV2`, `mixV3`, `mixV4`): each runs once per device.
 - Sound settings files (24 Nov evening, `lib/sounds.ts`, protocol `sounds.ts`): "Save Sound Settings" writes the complete sound
   (the preset and every tweak, monitor + its level, tempo, key, Backing level, the Track / Vocal balance) to the Config folder as

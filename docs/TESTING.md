@@ -457,6 +457,18 @@ and then come on — the cushion runs out, the sound pauses in silence (faded ou
 click at either edge), and comes back faded in once the cushion is full, from exactly where it
 stopped, nothing skipped — twelve seconds measured, the pause and both sides of it.
 
+**The capture lab (`tools/ci/capture-lab.mjs`, `npm run capture-lab`; 15 Dec)** runs the real take
+recorder in Chromium on a real-time AudioContext at 48 kHz: the `sv-recorder` worklet with two tones on
+its two inputs (the vocal's and the dry microphone's), the take writer worker with the origin-private
+file system, the recorder class (`apps/web/src/audio/captureLab.ts` is its entry; the lab serves the
+worker next to its page). It measures a stored 6 s take (the frames captured against the frames the
+audio clock says passed — exact to the frame; each channel's tone and level; `wet.pcm` / `dry.pcm` /
+`journal.bin` / `meta.json` on disk after the stop and gone once forgotten; the 24-bit `dry.wav` read
+back), a take whose writer is killed 3 s in (the next writer lists it — its lock released — and reads
+it back within one chunk, both channels, no discontinuity), the in-memory path (no writer: the sync
+check's and the count-in's), and a take with a seek forward, a pause and a seek back (the file the
+song's timeline to the frame, the gap silent). 27 checks; `CAPTURE LAB OK`.
+
 **The rider lab (`tools/ci/rider-lab.mjs`, `npm run rider-lab`)** measures the mix's automatic
 vocal level: the real `sv-leveler` worklet with the real `VOCAL_RIDER` settings on an
 OfflineAudioContext, fed a synthetic microphone (`apps/web/src/audio/riderLab.ts`: a steady hiss at

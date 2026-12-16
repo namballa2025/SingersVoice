@@ -3,6 +3,7 @@
 | Name | Ref | What it is |
 | --- | --- | --- |
 | **RP1** | branch `restore/RP1` (commit `5862a62`) | State before v2 execution: the original scaffold (`web/`, `api/`, `db/`, docker-compose) on `main`, plus the Cloudflare Terraform on `infra/terraform-cloudflare` (PR #1). |
+| **SVLowLatency** | branch `restore/SVLowLatency` (commit `b1167c5`) | 15 Dec 2026: the app before the low-latency audio engine work (`docs/audio/`): the 10 Dec PERFORMER MODE fixes, the CI YAML fix and the dependency patch in; the take recorder still in memory, 16-bit, no dry original. Made on the owner's PC; pushed with `git push origin restore/SVLowLatency`. |
 
 Branches are never force-pushed, so a restore point is a plain branch you can read, diff or branch from at any time.
 

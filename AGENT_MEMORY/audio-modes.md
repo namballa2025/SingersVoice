@@ -1,6 +1,6 @@
 # Audio: the two listening modes, their levels and the vocal-loudness requirement
 
-Updated 24 Nov 2026 (evening). Read this before touching `apps/web/src/audio/*`, `packages/protocol/src/audio.ts`,
+Updated 15 Dec 2026. Read this before touching `apps/web/src/audio/*`, `packages/protocol/src/audio.ts`,
 `apps/web/public/worklets/*`, `apps/web/src/video/showRecorder.ts`, `apps/web/src/broadcast/*`.
 
 ## The two modes (the owner's words, 23 Nov 2026)
@@ -203,6 +203,63 @@ What was done (all of it in both modes — PERFORMER is the chain, PUBLISH is th
 
 Not measured here, and said so: a real Bluetooth hands-free line, iOS Safari's own behaviour and the owner's earphones
 — every figure above is from synthetic signals (the labs) and Chrome's fake devices (the e2es).
+
+## 15 Dec 2026: lossless capture — the low-latency engine, increment 1 (`docs/audio/`)
+
+The owner's 15 Dec brief: the uploaded "SingersVoice — Low-Latency Audio Engine" specification (kept as
+`docs/audio/spec-low-latency.md`), "understand the best practice and implement with thorough and robust coding, test it
+for 0 bugs"; a restore point `SVLowLatency` first (branch `restore/SVLowLatency` at `b1167c5`). The audit, the gap
+analysis, the plan and the baseline are `docs/audio/current-state.md`, `gap-analysis.md`, `implementation-plan.md`,
+`baseline-measurements.md`. **Neither listening mode's sound changed**: the monitor path (PERFORMER) and the mix bus
+(PUBLISH) are untouched; the work is the capture and what is kept of it.
+
+- **The recorder worklet** (`public/worklets/recorder.js` v2) captures two channels: input 0 the vocal as it leaves the
+  chain (as before, passed through), input 1 the microphone before the leveller and the chain — **the dry original**
+  (`engine.ts` connects `micSource` to it, and again after a talk-back swap). A pool of 32 buffers of 2 × 4096 frames
+  made once; chunks leave by transfer with `{seq, firstFrame, frames}` and come back with `recycle`; a `start` with
+  `hold` captures from the Start tap and keeps the chunks in the pool until the writer is linked (the first frame never
+  waits for the worker); **nothing is
+  allocated, awaited or locked while recording**. A pool that runs dry (the writer 2.7 s behind) never overwrites an
+  unacknowledged chunk: the frames are counted as silence on the timeline and reported as an `overrun`. A skipped
+  render quantum (`currentFrame` jumped) is an `xrun`, **a mark with its size — no silence put in**: the browser's
+  capture FIFO holds the microphone's frames through a skip and hands them over in order after it, so the voice
+  captured next belongs where the file puts it, and a silence put in for the skip would push it late by the skip (the
+  sandbox shows a 1 024-frame jump of the counter after quantum 0 of a brand-new context, every time — probed: never on
+  a context already running — Chromium's first device callback, so the first 85 ms of a context's life are not watched;
+  the files stay exact against the clock). A **stall** of the audio
+  thread is measured against the wall clock (`Date.now()` in the worklet: the wait between two render bursts more than
+  40 ms longer than the device's own callback period, learnt as it goes a millisecond a step — drift of tens of ppm and
+  a phone's 20 ms bursts are never a stall), reported with its depth; a mark too.
+- **The take writer** (`audio/takeStore.worker.ts`, client `takeStore.ts`): the chunks go over a MessageChannel from
+  the audio thread straight to a worker that appends them to `takes/<id>/wet.pcm` and `dry.pcm` (Float32 LE) in the
+  origin-private file system through sync access handles, keeps `journal.bin` (16 bytes a piece: `takeJournal.ts`) and
+  `meta.json` (`singersvoice.take.v1`: the song, the settings, the latency report, a heartbeat every 2 s, the status),
+  and holds a Web Lock on the take. Without sync handles the worker keeps the take in memory (same path, not
+  reload-proof; the manifest says `persistent: false`). The stop verifies the frame count against the worklet's,
+  finishes the meta and hands the take back. The copy on disk is forgotten once the save is acknowledged, on Cancel,
+  on a restart. **A page closed mid-take** leaves its files: the Studio page lists them (`UnfinishedTakes`: Save → a
+  kept performance aligned as the page would have aligned it; Discard); a take locked by another tab is never offered.
+- **The files**: the vocal stays `vocal.wav` 16-bit (its noise floor is the chain's; a join decodes it as before);
+  the dry original is **`dry.wav`, 24-bit** (`encodeWav24`, no dither: one 24-bit step is −138 dBFS, far under any
+  room) — Drive: a third file "… · vocal (dry).wav" (`svMedia: 'dry'`, `svDryId` on the take's file; moved by
+  `keepPerformance`, deleted by `deletePerformance`); device mode: the record's `dry`. The manifest gains an optional
+  `audio` block (`PerformanceAudio`): encodings; `latency` (the round trip used, `measured` / `reported`, how it was
+  measured, the browser's base / output / input figures, the chain's hold — `engine.latencyReport()`); `capture`
+  (quantum 128, chunk 4096, the microphone's applied AEC / NS / AGC / channels / rate, `persistent`, overruns, xruns,
+  stalls, `discontinuities[]`). Old manifests read as before.
+- **The singer is told**: after a take with any discontinuity a toast says how many dropouts and about how long, and
+  to close other apps; the unfinished-take offer says how much was sung and how many dropouts.
+- **Rollback / support switch**: `localStorage['sv.audio.losslessCapture'] = '0'` → the 14 Dec in-memory path (the
+  worklet still captures both channels and reports faults).
+- **Not done, by the specification's own gate** (needs the owner's approval, `implementation-plan.md`): a native
+  companion (JUCE / ASIO / Core Audio), an SFU, cross-origin isolation for SharedArrayBuffer (would break the Google
+  sign-in popup, the Drive picker, the YouTube embeds; the pool measures at zero loss), in-take drift correction
+  between devices. Not done, no approval needed: a re-mix from the dry file, chunked upload during the take, telemetry.
+- **Measured** (`baseline-measurements.md`): frames captured = frames on the audio clock to the frame (288 000 of
+  288 000; through a seek, a pause and a seek back 216 448 of 216 448); both channels at their tones; the files on disk;
+  the 24-bit master read back; a take whose writer died read back within one chunk; the Studio's own saved take with
+  `dry.wav` and the record, the reload mid-take offered back and saved (6 778 ms for 6 735 sung); 0 discontinuities in
+  the sandbox.
 
 ## The voice gate and the howl suppressor (24 Nov evening; both modes, at the chain's start)
 

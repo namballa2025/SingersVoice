@@ -617,7 +617,7 @@ export class DriveProvider implements StorageProvider {
   // ("Song · Meet [id] · date.mp4"). Its summary rides in the file's appProperties (how it is found
   // and listed) and the whole manifest in its `description`. Delete means delete: the file is gone.
 
-  private perfProps(manifest: PerformanceManifest, media: 'video' | 'vocal', shared: string, cutout: { driveId: string; mimeType: string; bytes: number } | null = null): Record<string, string> {
+  private perfProps(manifest: PerformanceManifest, media: 'video' | 'vocal', shared: string, cutout: { driveId: string; mimeType: string; bytes: number } | null = null, dry: { driveId: string; bytes: number } | null = null): Record<string, string> {
     return {
       [APP_PROPS.type]: 'performance',
       [APP_PROPS.id]: manifest.performanceId,
@@ -636,6 +636,8 @@ export class DriveProvider implements StorageProvider {
       svShared: shared,
       // The singer's cut-out video beside the show (join.ts): its file, on the show's own properties, so one query lists it.
       ...(cutout ? { svCutoutId: cutout.driveId, svCutoutMime: cutout.mimeType, svCutoutBytes: String(cutout.bytes) } : {}),
+      // The dry original beside the take (15 Dec): its file, on the take's own properties, so it moves and goes with it.
+      ...(dry ? { svDryId: dry.driveId, svDryBytes: String(dry.bytes) } : {}),
       // A take sung over another performance: who is on it, for the list.
       ...(manifest.join ? { svWith: singersLine(manifest.singers ?? []).slice(0, 60) } : {}),
       // A chapter of a filmed event: the Performances list groups the chapters of one filming and orders them.
@@ -688,6 +690,7 @@ export class DriveProvider implements StorageProvider {
       ...(marks ? { chapters: marks } : {}),
       ...(singers ? { singers } : {}),
       ...(p.svCutoutId ? { cutout: { driveId: p.svCutoutId, mimeType: p.svCutoutMime ?? 'video/webm', bytes: Number(p.svCutoutBytes ?? 0) } } : {}),
+      ...(p.svDryId ? { dry: { driveId: p.svDryId, bytes: Number(p.svDryBytes ?? 0) } } : {}),
       ...(p.svWith ? { with: p.svWith } : {}),
     };
   }
@@ -770,7 +773,8 @@ export class DriveProvider implements StorageProvider {
     const ext = files.video ? extFromMime(files.video.type, 'webm') : 'wav';
     const parent = this.folder(manifest.state === 'temp' ? 'temp' : 'performances');
     const cutoutBlob = files.cutout && files.cutout.size ? files.cutout : null;
-    const span = cutoutBlob ? 0.7 : 0.9; // the show's share of the progress when a cut-out follows it
+    const dryBlob = files.dry && files.dry.size ? files.dry : null;
+    const span = cutoutBlob || dryBlob ? 0.6 : 0.9; // the show's share of the progress when a cut-out or the dry original follows it
     onProgress?.({ label: kind === 'video' ? 'Uploading the show' : 'Uploading the vocal', fraction: 0.03 });
     // Named for the people a Drive link reaches ("Song · Meet · date.mp4"); found again by its app properties, not its name.
     const file = await this.upload(performanceVideoName(manifest, ext), media, parent, this.perfProps(manifest, kind, '0'), (f) => onProgress?.({ label: kind === 'video' ? 'Uploading the show' : 'Uploading the vocal', fraction: 0.03 + f * span }));
@@ -780,16 +784,25 @@ export class DriveProvider implements StorageProvider {
     let cutout: { driveId: string; mimeType: string; bytes: number } | null = null;
     if (cutoutBlob) {
       const cext = extFromMime(cutoutBlob.type, 'webm');
-      onProgress?.({ label: 'Uploading your cut-out', fraction: 0.75 });
-      const cf = await this.upload(performanceVideoName(manifest, cext).replace(/\.[^.]+$/, ` · cut-out.${cext}`), cutoutBlob, parent, { [APP_PROPS.type]: 'performanceCutout', svPerfId: manifest.performanceId, svMedia: 'cutout', [APP_PROPS.trackId]: manifest.trackId }, (f) => onProgress?.({ label: 'Uploading your cut-out', fraction: 0.75 + f * 0.18 }));
+      onProgress?.({ label: 'Uploading your cut-out', fraction: 0.65 });
+      const cf = await this.upload(performanceVideoName(manifest, cext).replace(/\.[^.]+$/, ` · cut-out.${cext}`), cutoutBlob, parent, { [APP_PROPS.type]: 'performanceCutout', svPerfId: manifest.performanceId, svMedia: 'cutout', [APP_PROPS.trackId]: manifest.trackId }, (f) => onProgress?.({ label: 'Uploading your cut-out', fraction: 0.65 + f * 0.15 }));
       cutout = { driveId: cf.id, mimeType: cutoutBlob.type, bytes: cutoutBlob.size };
       const centry = manifest.files.find((fe) => fe.name.startsWith('cutout.'));
       stampedFiles.push({ name: `cutout.${cext}`, mimeType: cutoutBlob.type, size: cutoutBlob.size, sha256: centry?.sha256 ?? '', driveId: cf.id, md5: cf.md5Checksum });
     }
+    // The dry original (15 Dec): a third file beside the take — the lossless master, known from the take's own properties.
+    let dry: { driveId: string; bytes: number } | null = null;
+    if (dryBlob) {
+      onProgress?.({ label: 'Uploading the dry original', fraction: 0.8 });
+      const df = await this.upload(performanceVideoName(manifest, 'wav').replace(/\.[^.]+$/, ' · vocal (dry).wav'), dryBlob, parent, { [APP_PROPS.type]: 'performanceDry', svPerfId: manifest.performanceId, svMedia: 'dry', [APP_PROPS.trackId]: manifest.trackId }, (f) => onProgress?.({ label: 'Uploading the dry original', fraction: 0.8 + f * 0.14 }));
+      dry = { driveId: df.id, bytes: dryBlob.size };
+      const dentry = manifest.files.find((fe) => fe.name === 'dry.wav');
+      stampedFiles.push({ name: 'dry.wav', mimeType: 'audio/wav', size: dryBlob.size, sha256: dentry?.sha256 ?? '', driveId: df.id, md5: df.md5Checksum });
+    }
     const stamped: PerformanceManifest = { ...manifest, files: stampedFiles };
     onProgress?.({ label: 'Writing the details', fraction: 0.95 });
-    const props = this.perfProps(manifest, kind, '0', cutout);
-    await this.req(`${API}/files/${file.id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ description: JSON.stringify(stamped), ...(cutout ? { appProperties: props } : {}) }) }).catch((e) => console.warn('Drive: performance details not written', e));
+    const props = this.perfProps(manifest, kind, '0', cutout, dry);
+    await this.req(`${API}/files/${file.id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ description: JSON.stringify(stamped), ...(cutout || dry ? { appProperties: props } : {}) }) }).catch((e) => console.warn('Drive: performance details not written', e));
     onProgress?.({ label: 'Saved to Drive', fraction: 1 });
     return this.perfSummary({ ...file, appProperties: props });
   }
@@ -918,6 +931,8 @@ export class DriveProvider implements StorageProvider {
     });
     const cutoutId = f.appProperties?.svCutoutId;
     if (cutoutId) await this.req(`${API}/files/${cutoutId}?addParents=${this.folder('performances')}&removeParents=${from}&fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch((e) => console.warn('Drive: cut-out not moved', e));
+    const dryId = f.appProperties?.svDryId;
+    if (dryId) await this.req(`${API}/files/${dryId}?addParents=${this.folder('performances')}&removeParents=${from}&fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch((e) => console.warn('Drive: dry original not moved', e));
   }
 
   /** Gone for good: the file is deleted, not trashed (a performance not migrated yet loses its whole folder). */
@@ -929,6 +944,8 @@ export class DriveProvider implements StorageProvider {
     await this.req(`${API}/files/${target}`, { method: 'DELETE' });
     const cutoutId = f.appProperties?.svCutoutId;
     if (cutoutId) await this.req(`${API}/files/${cutoutId}`, { method: 'DELETE' }).catch(() => undefined);
+    const dryId = f.appProperties?.svDryId;
+    if (dryId) await this.req(`${API}/files/${dryId}`, { method: 'DELETE' }).catch(() => undefined);
   }
 
   async sweepTemp(): Promise<number> {

@@ -77,6 +77,9 @@ jobs:
       - name: The vocal rider, measured (a microphone's hiss never riden up; a voice brought to the target, the floor kept under it)
         run: node tools/ci/rider-lab.mjs
 
+      - name: The take recorder, measured (the worklet, the take writer on disk and the recovery of a take whose page died — frames exact to the audio clock, both channels, the 24-bit master read back)
+        run: node tools/ci/capture-lab.mjs
+
       - name: The watch page's player, measured (the browser's own muxer on real H.264 + AAC → hls.js plays it, with sound and without)
         run: node tools/ci/hls-lab.mjs
 

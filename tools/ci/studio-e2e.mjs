@@ -121,6 +121,35 @@ async function person(name, opts = {}) {
 }
 const gumCalls = (page) => page.evaluate(() => window.__gum.map((g) => `${g.audio ? 'audio' : ''}${g.audio && g.video ? '+' : ''}${g.video ? 'video' : ''}`));
 
+/** A saved performance's record on the device (the local provider's IndexedDB): the manifest and each file's WAV header. */
+async function readPerformance(page, performanceId) {
+  return page.evaluate(
+    (id) =>
+      new Promise((resolve) => {
+        const req = indexedDB.open('singersvoice');
+        req.onsuccess = () => {
+          const tx = req.result.transaction('performances', 'readonly');
+          const get = tx.objectStore('performances').get(id);
+          tx.oncomplete = async () => {
+            const r = get.result;
+            if (!r) return resolve(null);
+            const header = async (blob) => {
+              if (!blob || !blob.size) return null;
+              const v = new DataView(await blob.slice(0, 44).arrayBuffer());
+              const bits = v.getUint16(34, true);
+              const channels = v.getUint16(22, true);
+              return { bits, channels, sampleRate: v.getUint32(24, true), frames: v.getUint32(40, true) / (channels * (bits / 8)), bytes: blob.size };
+            };
+            resolve({ manifest: r.manifest, vocal: await header(r.vocal), dry: await header(r.dry) });
+          };
+          tx.onerror = () => resolve(null);
+        };
+        req.onerror = () => resolve(null);
+      }),
+    performanceId,
+  );
+}
+
 /** Import the song through the Tracks portal's Import sheet; the id the import gives it, from the Studio's list. */
 async function importSong(p) {
   await p.page.goto(url('/tracks'), { waitUntil: 'networkidle' });
@@ -434,6 +463,33 @@ try {
   await review.getByRole('button', { name: 'Save', exact: true }).click();
   await page.locator('[data-review][data-saved-state="kept"]').waitFor({ timeout: 60000 });
   check((await review.locator('[data-discard-take]').count()) === 0 && /Saved/.test(await review.locator('[data-save-take]').innerText()), 'once saved, Discard is gone (a saved performance is never thrown away from here) and the button says Saved');
+
+  // ---- 5a. The take's files (15 Dec): the dry original beside the vocal, 24-bit; the capture record in the manifest; the copy written while singing gone ----
+  {
+    const rec = await readPerformance(page, savedId);
+    check(Boolean(rec) && rec.vocal.bits === 16 && rec.dry && rec.dry.bits === 24, `the saved take holds the vocal (${rec?.vocal?.bits}-bit) and the dry original (${rec?.dry?.bits}-bit, ${rec?.dry?.bytes} bytes)`);
+    check(Boolean(rec?.dry) && rec.dry.frames === rec.vocal.frames && rec.vocal.frames > SONG_S * 48000 * 0.9, `both files are the take's length: ${rec?.vocal?.frames} frames (${(rec?.vocal?.frames / 48000).toFixed(1)} s of a ${SONG_S} s song)`);
+    const a = rec?.manifest?.audio;
+    check(a && a.encoding.vocal.bits === 16 && a.encoding.dry?.bits === 24 && a.encoding.dry.sampleRate === 48000, `the manifest's capture record: vocal ${a?.encoding?.vocal?.bits}-bit, dry ${a?.encoding?.dry?.bits}-bit at ${a?.encoding?.dry?.sampleRate} Hz`);
+    check(a && (a.latency.roundTripHow === 'measured' || a.latency.roundTripHow === 'reported') && a.latency.roundTripMs > 0 && a.latency.chainLatencyMs >= 0 && a.capture.quantumFrames === 128 && a.capture.chunkFrames === 4096, `…the latency figures: round trip ${a?.latency?.roundTripMs} ms (${a?.latency?.roundTripHow}${a?.latency?.measuredHow ? `, ${a.latency.measuredHow}` : ''}), chain ${a?.latency?.chainLatencyMs} ms, base ${a?.latency?.baseLatencyMs} ms; quantum ${a?.capture?.quantumFrames}, chunk ${a?.capture?.chunkFrames}`);
+    check(a && a.capture.persistent === true, 'the take was written to disk as it was sung (recoverable after a closed page)');
+    check(a && a.capture.input && a.capture.input.echoCancellation === false && a.capture.input.noiseSuppression === false && a.capture.input.autoGainControl === false, `the microphone as captured: a music-mode input (AEC ${a?.capture?.input?.echoCancellation}, NS ${a?.capture?.input?.noiseSuppression}, AGC ${a?.capture?.input?.autoGainControl}; ${a?.capture?.input?.channels} ch at ${a?.capture?.input?.sampleRate} Hz)`);
+    console.log(`info the take's faults as recorded: ${a?.capture?.discontinuities?.length ?? '?'} discontinuities (overruns ${a?.capture?.overruns}, xruns ${a?.capture?.xruns}, stalls ${a?.capture?.stalls}) — a starved CI machine may stall; the singer is told`);
+    const dryEntry = rec?.manifest?.files?.find((f) => f.name === 'dry.wav');
+    check(dryEntry && dryEntry.size === rec.dry.bytes && /^[0-9a-f]{64}$/.test(dryEntry.sha256), `the manifest lists dry.wav (${dryEntry?.size} bytes, sha256 ${dryEntry?.sha256?.slice(0, 12)}…)`);
+    const left = await page.evaluate(async () => {
+      try {
+        const root = await navigator.storage.getDirectory();
+        const takes = await root.getDirectoryHandle('takes');
+        const names = [];
+        for await (const [n] of takes) names.push(n);
+        return names;
+      } catch {
+        return [];
+      }
+    });
+    check(left.length === 0, `the copy written while singing is gone once the take is saved (${left.length} left on disk)`);
+  }
   // The saved performance in Performances: the player, and the frames.
   await page.goto(url('/studio/performances'), { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /^Play CI Studio Song/ }).first().click();
@@ -560,6 +616,47 @@ try {
   check(busy.result !== null && busy.result.roundTripMs === null && busy.remembered === null, `a microphone that sings through the count-in measures nothing: ${JSON.stringify(busy.result)}`);
   await page.locator('[data-cancel-take]').click();
   await page.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
+
+  // ======== 5c. A page closed mid-take (15 Dec): the take written while singing is offered back on the Studio page, and saves ========
+  {
+    await page.evaluate(() => localStorage.setItem('sv.settings.app', JSON.stringify({ ...JSON.parse(localStorage.getItem('sv.settings.app') || '{}'), countIn: false })));
+    await page.goto(url(`/studio/sing/${trackId}`), { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 60000 });
+    await page.getByRole('button', { name: 'Start singing' }).click();
+    await page.locator('button', { hasText: 'Finish' }).waitFor({ timeout: 30000 });
+    await wait(7000);
+    const sungMs = await page.evaluate(() => window.__svEngine.player.positionMs());
+    await page.reload({ waitUntil: 'networkidle' }); // the page gone mid-song (the leave-page dialog is accepted)
+    await page.goto(url('/studio'), { waitUntil: 'networkidle' });
+    const banner = page.locator('[data-unfinished-takes]');
+    check((await until(() => banner.count(), 15000)) !== null && (await banner.getAttribute('data-unfinished-takes')) === '1', `the Studio page offers the unfinished take back (${await banner.getAttribute('data-unfinished-takes')} listed) after ${(sungMs / 1000).toFixed(1)} s sung`);
+    const line = await banner.locator('[data-unfinished-take] .s').first().innerText();
+    check(/CI Studio Song/.test(await banner.innerText()) && /sung/.test(line), `…named for the song, with how much was sung: ${line}`);
+    await banner.locator('[data-recover-save]').click();
+    await page.locator('.toast', { hasText: /Saved the unfinished take/ }).waitFor({ timeout: 60000 });
+    check((await page.locator('[data-unfinished-takes]').count()) === 0, 'Save: the take is a performance now and the offer is gone');
+    const recovered = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const req = indexedDB.open('singersvoice');
+          req.onsuccess = () => {
+            const tx = req.result.transaction('performances', 'readonly');
+            const all = tx.objectStore('performances').getAll();
+            tx.oncomplete = () => resolve((all.result ?? []).filter((r) => /Recovered/.test(r.manifest.notes)).map((r) => ({ id: r.manifest.performanceId, state: r.manifest.state, durationMs: r.manifest.durationMs, vocalBytes: r.vocal.size, dryBytes: r.dry ? r.dry.size : null, vocalOffsetMs: r.manifest.timeline.vocalOffsetMs, latencyCompMs: r.manifest.timeline.latencyCompMs, persistent: r.manifest.audio?.capture?.persistent })));
+            tx.onerror = () => resolve(null);
+          };
+          req.onerror = () => resolve(null);
+        }),
+    );
+    const rp = recovered?.[0];
+    check(recovered?.length === 1 && rp.state === 'kept', `the recovered take is a kept performance (${rp?.id})`);
+    check(rp && rp.durationMs >= sungMs - 1500 && rp.durationMs <= sungMs + 2500, `…as long as was sung: ${rp?.durationMs} ms (${Math.round(sungMs)} ms sung when the page went)`);
+    const vocalFrames = rp ? (rp.vocalBytes - 44) / 2 : 0;
+    check(rp && vocalFrames >= ((sungMs - 1500) / 1000) * 48000 && rp.dryBytes === 44 + vocalFrames * 3, `…its vocal ${vocalFrames} frames (16-bit) and its dry original the same length (24-bit, ${rp?.dryBytes} bytes)`);
+    check(rp && rp.latencyCompMs > 0 && rp.vocalOffsetMs < 0, `…aligned as the page would have aligned it: vocal offset ${rp?.vocalOffsetMs} ms, latency compensation ${rp?.latencyCompMs} ms`);
+    await page.goto(url('/studio/performances'), { waitUntil: 'networkidle' });
+    check((await page.getByRole('button', { name: /^Play CI Studio Song/ }).count()) >= 2, 'Performances lists it beside the first take');
+  }
   await alice.ctx.close(); // done with this browser context: one page fewer while the frozen camera below is timed
 
   // ======== 5b. A frozen camera: found within seconds, restarted by itself — the camera alone, the voice and the song untouched ========

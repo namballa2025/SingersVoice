@@ -1104,6 +1104,42 @@ A meet is light by construction, and light in a different way for each kind of p
 | sv-control (SVT DB) | `services/control` | Hono on Node 22 (node:sqlite) or Cloudflare Workers (one SQLite-backed Durable Object): users (admin flag, plan via `subscriptions`), catalog, meets, chat, recordings, publishing destinations/jobs, Stripe billing; Google access-token auth |
 | sv-relay | `services/relay` | Node 22 + ffmpeg in one container (Fly.io scale-to-zero, or any Docker host): takes the browser's segments from sv-control and speaks RTMP(S) to YouTube (ultra-low latency), Facebook, Instagram, Twitch — `-c copy`, no transcoding (docs/RELAY.md) |
 
+## The take recorder (`audio/recorder.ts`, `public/worklets/recorder.js`, `audio/takeStore*.ts`) — lossless capture (15 Dec)
+
+A Studio take is captured on the audio thread by the `sv-recorder` worklet, which sits after the vocal chain
+(input 0: the processed vocal, passed through to `voice`) and takes the raw microphone on its second input
+(input 1: `micSource` before the leveller's trim — the dry original). Every 4096 frames a chunk leaves in one
+buffer (`[wet | dry]`, planar) with its sequence number and its first frame on the take's own timeline. The
+buffers come from a pool of 32 made once (≈ 2.7 s of slack) and go back with `recycle` — nothing is allocated,
+awaited or locked while recording. A `start` with `hold` captures from the Start tap itself and keeps the chunks in the pool until the writer is linked
+(or `release` says there will be none), then sends them on in order — the first frame never waits for a worker to
+open its files. The chunks go over a `MessageChannel` straight to the **take writer**
+(`takeStore.worker.ts`, a module worker): it appends them to `takes/<id>/wet.pcm` and `dry.pcm` (Float32 LE) in the
+origin-private file system through synchronous access handles, writes a 16-byte journal entry per piece
+(`takeJournal.ts`: seq, first frame, frames, kind), rewrites `meta.json` with a heartbeat every two seconds and holds
+a Web Lock on the take while it is open; without sync handles (Safari 16, some private windows) it keeps the take in
+its own memory. The files *are* the timeline: a seek forward is written as silence, a seek back truncates, a chunk
+that arrives ahead of the file's end is placed where it belongs with silence before it (`lost`). The worklet
+counts and reports what goes wrong: a pool that ran dry (`overrun`: the frames counted as silence, nothing
+unacknowledged ever overwritten), a render quantum the browser skipped (`xrun`: `currentFrame` jumped, past a context's first 85 ms — Chromium's first
+device callback jumps it by 1 024 every time — reported with its size, the timeline left as captured: the browser's capture FIFO holds the microphone's frames through a skip and
+hands them over in order after it, so the voice captured next belongs exactly where the file puts it, and a silence
+put in for the skip would push it late by the skip), a stall of the audio thread against the wall clock (`stall`: a
+wait between two render bursts more than 40 ms longer than the device's own callback period, which is learnt as it
+goes; reported with its depth, the timeline untouched for the same reason). The last two are marks in the journal,
+not frames in the files. At the stop the worklet's own frame count is the take's length; the writer finishes the meta (status,
+discontinuities, counts) and hands the whole take back; the page (`Sing.tsx` `finish`) encodes the vocal as 16-bit
+and the dry original as 24-bit WAV (`lib/wav.ts` `encodeWav24`, no dither), tells the singer of any dropout, and
+saves both beside the show with a capture record in the manifest (`PerformanceManifest.audio`: encodings, the
+latency figures of the day and their provenance — `engine.latencyReport()` — the microphone's applied settings,
+the discontinuities). The copy on disk is removed once the provider acknowledges the save (`lib/recovery.ts`
+`forgetStoredTake`), on Cancel and on a restart. A page closed mid-take leaves its files: the Studio page lists them
+(`components/UnfinishedTakes.tsx` → `lib/recovery.ts`: `listRecoverable` — a take whose lock another tab holds is
+left out — `recoverAndSave`, which aligns the vocal as the page would have, `discardRecoverable`). Drive keeps the
+dry file as a third file beside the take (`svDryId`, moved and deleted with it); device mode keeps it in the
+performance's record. Support's rollback: `localStorage['sv.audio.losslessCapture'] = '0'` (the in-memory path).
+The sync check and the count-in use the same recorder without a writer. Measured: `docs/audio/baseline-measurements.md`.
+
 ## The mix bus (`audio/mixBus.ts`) — every listener gets the same balance
 
 The saved show, the audience's "Hear the stage" and the broadcast are mixed by one bus, built so

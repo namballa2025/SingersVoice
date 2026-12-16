@@ -1,9 +1,11 @@
-import { createTrack, formatMs, nextSlot, planParts, singersLine, songTimeMs, SLOT_COLORS, type CatalogTrack, type JoinInvite, type SingerSlot, type TrackPackageV2 } from '@singersvoice/protocol';
+import { createTrack, formatMs, newId, nextSlot, planParts, singersLine, songTimeMs, SLOT_COLORS, type CatalogTrack, type JoinInvite, type PerformanceAudio, type SingerSlot, type TrackPackageV2 } from '@singersvoice/protocol';
 import { effect, useSignal } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { COUNT_IN_LEAD_S, getEngine, noteName, type AudioEngine } from '../../audio/engine.ts';
 import { bleedOffset, COUNT_ALONG, lagIsStrong, monoOf } from '../../audio/sync.ts';
+import { takeStore, takeStoreSupported } from '../../audio/takeStore.ts';
 import { encodeWav } from '../../lib/wav.ts';
+import { forgetStoredTake } from '../../lib/recovery.ts';
 import { backgroundById, backgroundSrc, backgrounds, loadBackgrounds, StageBackground, BackgroundPicker, pickBackground } from '../../components/BackgroundPicker.tsx';
 import { isMyBackground, loadMyBackgrounds, myBackgrounds } from '../../lib/backgrounds.ts';
 import { ClipSheet } from '../../components/ClipSheet.tsx';
@@ -178,6 +180,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
   const compositor = useMemo(() => new StageCompositor('show'), []); // the singers fill their strip under the lyrics
   /** The take's video is the show: my cut-out on the stage background with the mix — the singers half as big again as a meet's show (no lyrics to share the picture with), no empty stage under them. */
   const show = useMemo(() => new ShowRecorder(undefined, undefined, undefined, 'solo'), []);
+  useEffect(() => takeStore().warm(), []); // the take writer ready before Start (15 Dec)
   useEffect(() => {
     (window as unknown as { __svFeed?: LocalFeed; __svShow?: ShowRecorder; __svCamera?: Camera }).__svFeed = feed; // support / e2e hooks
     (window as unknown as { __svShow?: ShowRecorder }).__svShow = show;
@@ -404,11 +407,36 @@ export function Sing(props: { id?: string; joinId?: string }) {
       // measured before the music (engine.ts countInClicks) and the recording's hold on the track set from it.
       const lead = app.countIn ? COUNT_IN_LEAD_S : 0.6;
       const t0 = engine.ctx.currentTime + lead + 0.15;
-      // Recorder runs from before the song starts; its first-frame clock gives the exact offset.
-      const recStart = engine.recorder ? engine.recorder.start() : Promise.resolve(engine.ctx.currentTime);
+      // Recorder runs from before the song starts; its first-frame clock gives the exact offset. The take is written to
+      // disk as it is sung (audio/takeStore.ts, 15 Dec): a page closed mid-song leaves a take the Studio offers back.
+      startedEpoch.current = Date.now() + Math.round((t0 - engine.ctx.currentTime) * 1000);
+      const recStart = engine.recorder
+        ? engine.recorder.start(
+            takeStoreSupported()
+              ? {
+                  store: takeStore(),
+                  meta: {
+                    schema: 'singersvoice.take.v1',
+                    id: newId('take-'),
+                    startedAtEpochMs: startedEpoch.current,
+                    sampleRate: engine.ctx.sampleRate,
+                    originCtxTime: t0,
+                    roundTripMs: engine.roundTripMs,
+                    chainLatencyMs: engine.chainLatencyMs,
+                    track: { trackId: loaded.track.trackId, title: loaded.track.title, artist: loaded.track.artist, durationMs: loaded.track.durationMs },
+                    playback: { tempo: join ? 1 : audio.tempo, keyShift: join ? 0 : audio.keyShift, backingGain: audio.backingGain },
+                    fx: audio.params,
+                    singer: { name: profile.value?.name || 'You', slot: stageSlot },
+                    mode: 'offline',
+                    latency: engine.latencyReport(),
+                  },
+                }
+              : undefined,
+          )
+        : Promise.resolve(engine.ctx.currentTime);
       player.play(t0, 0);
       takeOrigin.current = player.originCtxTime();
-      startedEpoch.current = Date.now() + Math.round((t0 - engine.ctx.currentTime) * 1000);
+      engine.recorder?.annotate({ originCtxTime: takeOrigin.current });
       void recStart;
 
       // The show (my cut-out on the stage, with the mix) records from a second before the kickstart: nothing of the first beat is lost
@@ -511,7 +539,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
         player.onEnded = null;
         player.stop();
       }
-      if (engine.recorder?.recording) await engine.recorder.stop().catch(() => undefined);
+      if (engine.recorder?.recording) await engine.recorder.stop().then((t) => forgetStoredTake(t.stored?.id), () => undefined);
       await show.stop().catch(() => undefined);
       layers?.sync(0, 0, false);
       releaseMicAfterSong(engine);
@@ -529,7 +557,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
     if (!engine) return;
     cancelAnimationFrame(raf.current);
     engine.player?.stop();
-    if (engine.recorder?.recording) await engine.recorder.stop().catch(() => undefined);
+    if (engine.recorder?.recording) await engine.recorder.stop().then((t) => forgetStoredTake(t.stored?.id), () => undefined);
     await show.stop();
     tMs.value = 0;
     setPhase('ready');
@@ -553,11 +581,28 @@ export function Sing(props: { id?: string; joinId?: string }) {
       let vocalOffsetMs = 0;
       let sampleRate = engine.ctx.sampleRate;
       let pcm: Float32Array | null = null;
+      let dry: Blob | null = null;
+      let captured: PerformanceAudio | undefined;
+      let storedTakeId: string | null = null;
       if (engine.recorder?.recording) {
         const rec = await engine.recorder.stop();
         sampleRate = rec.sampleRate;
         vocalOffsetMs = (rec.startCtxTime - origin) * 1000;
         pcm = rec.pcm;
+        dry = rec.dryWav;
+        storedTakeId = rec.stored?.id ?? null;
+        // The take's capture record (15 Dec): the encodings, the latency figures of the day (read while the microphone is
+        // still open), what went wrong on the way — figures the file carries, never a claim.
+        const report = engine.latencyReport();
+        captured = {
+          encoding: { vocal: { bits: 16, sampleRate, channels: 1 }, dry: dry ? { bits: 24, sampleRate, channels: 1 } : null },
+          latency: { roundTripMs: report.roundTripMs, roundTripHow: report.roundTripHow, measuredHow: report.measuredHow, baseLatencyMs: report.baseLatencyMs, outputLatencyMs: report.outputLatencyMs, inputLatencyMs: report.inputLatencyMs, chainLatencyMs: report.chainLatencyMs },
+          capture: { quantumFrames: report.quantumFrames, chunkFrames: report.chunkFrames, input: report.input, persistent: rec.persistent, overruns: rec.capture.overruns, xruns: rec.capture.xruns, stalls: rec.capture.stalls, discontinuities: rec.discontinuities },
+        };
+        if (rec.discontinuities.length) {
+          const lostMs = Math.round(rec.discontinuities.reduce((ms, d) => ms + (d.kind === 'stall' ? (d.ms ?? 0) : (d.frames / sampleRate) * 1000), 0));
+          toast(`The recording had ${rec.discontinuities.length} dropout${rec.discontinuities.length > 1 ? 's' : ''} (about ${lostMs} ms) — the device fell behind. Close other apps before the next take.`, 'error', 9000);
+        }
         // The count-in is not the performance: the vocal before the song's first beat (the singer counting with the clicks,
         // the microphone's noises as it opened) is silence in the saved vocal — a join, a re-mix never hear it (10 Dec).
         // The beat reaches the microphone a round trip after the kickstart; the voice is in from VOCAL_ARM_BEFORE_S
@@ -593,7 +638,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
         }
       }
       setHeardShift(heard);
-      setTake({ vocal, video, cutout, durationMs, vocalOffsetMs: Math.round(vocalOffsetMs), videoOffsetMs: videoOffsetMs === null ? null : Math.round(videoOffsetMs), cutoutOffsetMs, latencyCompMs, sampleRate, startedAtEpochMs: startedEpoch.current });
+      setTake({ vocal, video, cutout, dry, ...(captured ? { audio: captured } : {}), storedTakeId, durationMs, vocalOffsetMs: Math.round(vocalOffsetMs), videoOffsetMs: videoOffsetMs === null ? null : Math.round(videoOffsetMs), cutoutOffsetMs, latencyCompMs, sampleRate, startedAtEpochMs: startedEpoch.current });
       setPhase('review');
     } catch (e) {
       toast(errorText(e), 'error', 8000);
@@ -1028,6 +1073,7 @@ export function Review(props: {
         const s = await persistTake(manifest, take, (pr) => setSaving(pr));
         setSavedId(s.performanceId);
         setSavedLink(s.videoLink ?? s.link ?? null);
+        forgetStoredTake(take.storedTakeId); // saved: the copy written while it was sung is no longer needed
         props.onSaved?.({ performanceId: s.performanceId, link: s.link, videoLink: s.videoLink, state });
       }
       setSavedState(state);

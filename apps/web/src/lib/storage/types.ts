@@ -53,6 +53,8 @@ export interface PerformanceSummary {
   chapter?: PerformanceChapter;
   /** The singer's cut-out video beside the show (join.ts): what another singer's stage draws them from. Drive: the file's id; this device: ''. */
   cutout?: { driveId: string; mimeType: string; bytes: number };
+  /** The dry original beside the take (15 Dec), when one was saved. */
+  dry?: { driveId: string; bytes: number };
   /** A take sung over another performance: everyone on it ("alice & bob"), for the list. */
   with?: string;
 }
@@ -65,11 +67,13 @@ export interface LoadedPerformance {
   cutout?: Blob | null;
 }
 
-/** The files of a take as saved: the vocal, the show (or a camera take), and the singer's cut-out beside the show. */
+/** The files of a take as saved: the vocal, the show (or a camera take), the singer's cut-out beside the show, and the dry original (15 Dec). */
 export interface PerformanceFiles {
   vocal: Blob;
   video: Blob | null;
   cutout?: Blob | null;
+  /** The microphone before the chain, 24-bit — the lossless master a later remix starts from. */
+  dry?: Blob | null;
 }
 
 export type Progress = (p: { label: string; fraction: number }) => void;

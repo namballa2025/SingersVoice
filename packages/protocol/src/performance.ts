@@ -117,8 +117,52 @@ export interface PerformanceManifest {
   fx: VoxForgeParams;
   /** The device that made it; `build` is the app build (the deployed commit), so a file can be read against the code that wrote it. */
   device: { userAgent: string; platform: string; headphones: boolean | null; build?: string };
+  /** How the voice was captured (15 Dec): the files' encodings, the latency figures of the day, what went wrong on the way. Absent on older takes and on films. */
+  audio?: PerformanceAudio;
   files: FileEntry[];
   notes: string;
+}
+
+/** A fault in a take's timeline: silence stood where the voice should have been, or the audio thread stalled (`stall`: measured, the timeline untouched). */
+export interface AudioDiscontinuity {
+  atFrame: number;
+  frames: number;
+  kind: 'xrun' | 'overrun' | 'lost' | 'stall';
+  /** A stall's measured depth (ms). */
+  ms?: number;
+}
+
+/** The take's capture record (15 Dec): what was captured, with what figures, and how cleanly. */
+export interface PerformanceAudio {
+  /** `vocal.wav`: the voice as it left the chain, 16-bit; `dry.wav`: the microphone before the chain, 24-bit — the lossless original (absent when the recorder had no dry input). */
+  encoding: { vocal: { bits: 16; sampleRate: number; channels: 1 }; dry: { bits: 24; sampleRate: number; channels: 1 } | null };
+  /** The latency figures the recording allowed for and where they came from. */
+  latency: {
+    /** The round trip the recording held the track back by (ms): measured on this device, or the browser's figures. */
+    roundTripMs: number;
+    roundTripHow: 'measured' | 'reported';
+    /** How it was measured, when it was: the count-in's clicks, the sync check, an earlier take laid against the track. */
+    measuredHow: 'count-in' | 'sync-check' | 'take' | null;
+    /** The browser's own figures (ms) at the time, null where it gives none. */
+    baseLatencyMs: number | null;
+    outputLatencyMs: number | null;
+    inputLatencyMs: number | null;
+    /** The chain's own hold on the voice (ms). */
+    chainLatencyMs: number;
+  };
+  /** How the take was captured: the render quantum, the recorder's chunk, the microphone's settings as applied, and the faults. */
+  capture: {
+    quantumFrames: number;
+    chunkFrames: number;
+    input: { label: string; echoCancellation: boolean | null; noiseSuppression: boolean | null; autoGainControl: boolean | null; channels: number | null; sampleRate: number | null } | null;
+    /** Whether the take was written to disk as it was sung (recoverable after a closed page). */
+    persistent: boolean;
+    overruns: number;
+    xruns: number;
+    stalls: number;
+    /** The faults in order; empty for a clean take. */
+    discontinuities: AudioDiscontinuity[];
+  };
 }
 
 export const TEMP_RETENTION_DAYS = 7;

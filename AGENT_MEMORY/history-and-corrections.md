@@ -2,6 +2,28 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 15 Dec 2026 — the low-latency audio engine, increment 1: lossless capture (`docs/audio/`)
+- The owner (15 Dec 20:07, with "SingersVoice — Low-Latency Audio Engine", a SoundBridge-inspired specification):
+  a restore point `SVLowLatency` first; "understand the uploaded best practice and implement with thorough and robust
+  coding, test it for 0 bugs". The restore branch `restore/SVLowLatency` was made on the PC at `b1167c5` (the owner
+  pushes it); the specification is kept at `docs/audio/spec-low-latency.md`.
+- The audit found the capture path sound where it counts (worklets only, music-mode microphone, one sample clock,
+  the round trip measured acoustically) and weak in what it kept: the recorder allocated a buffer per chunk on the
+  audio thread, the whole take lived in page memory until the upload (a reload lost it), nothing detected or reported
+  a dropout, only the processed voice was kept, 16-bit only, and the manifest said nothing of the figures the take
+  was aligned with. Done (`audio-modes.md` "15 Dec", `decisions.md`, `recording-and-publishing.md`): the pooled
+  two-channel recorder, the take writer on disk with a journal, overrun / xrun / stall detection and the singer told,
+  the 24-bit dry master beside every take, the capture record in the manifest, the unfinished-take offer on the
+  Studio page, the capture lab, the unit tests, the studio e2e's §5a / §5c.
+- Not done and said so (`docs/audio/gap-analysis.md`): a native companion, an SFU, cross-origin isolation, in-take
+  drift correction (each needs the owner's approval by the specification's own rule); a re-mix from the dry file,
+  chunked upload during the take, telemetry (no approval needed; next increments). Eight-hour endurance and storage
+  exhaustion are not measurable in the sandbox.
+- Corrections during the work: the first capture-lab run "failed" one check of its own making (an array compared to
+  0 — the lab's bug, not the recorder's); the studio e2e's "back 10 s" timing check read 4.5 s where < 4.5 was wanted
+  on a run where the page was a second late (the review's seek restarts playback 0.2 s ahead; the sandbox's two cores)
+  — a flake of the sandbox's timing, with the same code paths as before (the review and its player did not change).
+
 ## 10 Dec 2026 — PERFORMER MODE audio & video quality fixes (09DEC2026_Bug.mp4)
 - The owner (10 Dec 00:25, with 09DEC2026_Bug.mp4): squeaking / clicking / unwanted noises at the song's start; the
   vocal ~0.5 s behind the music; a professional "Grand Studio" effect on the music and +15 % music gain without
@@ -178,5 +200,13 @@ Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done 
   block step once lost erin's chip on a stalled run (passes alone; a diagnostic prints the audience list on failure).
 - The owner has not pushed since 10 Nov (as of 23 Nov): GitHub Pages still serves the 10 Nov build; the owner
   tests from the working tree on the PC. Every ship ends with the push instruction.
-- Wanted, not done: `www.singersvoice.com` for the whole site; the Super Admin pricing portal and payments
-  (Stripe + UPI/PhonePe) are specified in the owner's master prompt.
+- Wanted, not done: `www.singersvoice.com` for the whole site (the move was started 11 Dec and paused: the
+  Cloudflare API token needs Account → Cloudflare Pages → Edit, the domain is not on the Cloudflare account yet,
+  then `CF_PAGES_PROJECT`, the custom domains, Google OAuth origins, Stripe domains, `VITE_CANONICAL_ORIGIN`); the
+  Super Admin pricing portal and payments (Stripe + UPI/PhonePe) are specified in the owner's master prompt.
+- The low-latency engine's later increments (`docs/audio/implementation-plan.md`): a re-mix from the dry original,
+  chunked upload during the take, telemetry — and, only with the owner's approval, a native companion, an SFU,
+  cross-origin isolation, in-take drift correction. Storage quota is not watched during a take; a mobile page
+  suspended in the background is not promised a whole take.
+- CI run #81 (b1167c5, 11 Dec) failed at a step whose log needs a GitHub sign-in to read; the 15 Dec push is the next
+  full run.

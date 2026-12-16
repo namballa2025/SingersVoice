@@ -35,6 +35,8 @@ interface PerfRecord {
   video: Blob | null;
   /** The singer's cut-out video beside the show (join.ts); missing on records of older builds. */
   cutout?: Blob | null;
+  /** The dry original (15 Dec); missing on records of older builds. */
+  dry?: Blob | null;
 }
 
 export class LocalProvider implements StorageProvider {
@@ -124,6 +126,7 @@ export class LocalProvider implements StorageProvider {
         ...(r.manifest.chapter ? { chapter: r.manifest.chapter } : {}),
         ...(r.manifest.chapters?.length ? { chapters: r.manifest.chapters } : {}),
         ...(r.cutout ? { cutout: { driveId: '', mimeType: r.cutout.type, bytes: r.cutout.size } } : {}),
+        ...(r.dry ? { dry: { driveId: '', bytes: r.dry.size } } : {}),
         ...(r.manifest.join ? { with: singersLine(r.manifest.singers ?? []) } : {}),
       }))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -142,7 +145,7 @@ export class LocalProvider implements StorageProvider {
 
   async savePerformance(manifest: PerformanceManifest, files: PerformanceFiles, onProgress?: Progress): Promise<PerformanceSummary> {
     onProgress?.({ label: 'Saving take on this device', fraction: 0.3 });
-    await idb.put(STORES.performances, manifest.performanceId, { manifest, vocal: files.vocal, video: files.video, cutout: files.cutout ?? null } satisfies PerfRecord);
+    await idb.put(STORES.performances, manifest.performanceId, { manifest, vocal: files.vocal, video: files.video, cutout: files.cutout ?? null, dry: files.dry ?? null } satisfies PerfRecord);
     onProgress?.({ label: 'Saved', fraction: 1 });
     return {
       performanceId: manifest.performanceId,
@@ -161,6 +164,7 @@ export class LocalProvider implements StorageProvider {
       hasVideo: Boolean(files.video),
       ...(manifest.chapter ? { chapter: manifest.chapter } : {}),
       ...(files.cutout ? { cutout: { driveId: '', mimeType: files.cutout.type, bytes: files.cutout.size } } : {}),
+      ...(files.dry ? { dry: { driveId: '', bytes: files.dry.size } } : {}),
       ...(manifest.join ? { with: singersLine(manifest.singers ?? []) } : {}),
     };
   }

@@ -1,6 +1,6 @@
 # Recording and publishing workflows
 
-Updated 24 Nov 2026 (evening). Both listening modes (`audio-modes.md`) apply to every workflow here: what the singer
+Updated 15 Dec 2026. Both listening modes (`audio-modes.md`) apply to every workflow here: what the singer
 hears is PERFORMER MODE; every saved or sent output is PUBLISH MODE through the one mix bus.
 
 ## Offline takes (the Studio, `apps/web/src/portals/studio/Sing.tsx`)
@@ -30,6 +30,13 @@ hears is PERFORMER MODE; every saved or sent output is PUBLISH MODE through the 
 - The camera's health on the stage: a frozen camera (its pixels still for 3 s, `video/stillness.ts`) is restarted by
   itself within seconds — the camera alone; the microphone, the recorder and the song go on (studio e2e §5b measures it:
   found in ~5 s, restarted ~6 s after the freeze, one video-only capture, the vocal whole).
+- **The take's files (15 Dec, `audio-modes.md` "15 Dec")**: the vocal (`vocal.wav`, 16-bit) and the **dry original**
+  (`dry.wav`, 24-bit — the microphone before the chain) beside the show, with a capture record in the manifest
+  (`audio`: encodings, the latency figures used and where they came from, the microphone's settings, every dropout).
+  The take is written to disk as it is sung; a page closed mid-song leaves it, and the Studio page offers it back —
+  **Save** (a kept performance, voice only) or **Discard** — until it is saved or thrown away. After a take with a
+  dropout the singer is told how many and how long. Drive keeps the dry file as a third file beside the take; it moves
+  and goes with it.
 - Sync: the recording holds the track back by the device's measured round trip (`audio/sync.ts`: the count-in's
   figure, else the sync check's or a take's, else the browser's); after each take the vocal is laid against the
   track and corrected when a clear lag is found (`bleedOffset`, ±600 ms).

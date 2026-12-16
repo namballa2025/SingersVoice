@@ -9,6 +9,7 @@ import { hasAudioWorklet, isIOS } from '../lib/platform.ts';
 import { leveler, MONITOR_RIDER } from './mixBus.ts';
 import { BackingPlayer } from './player.ts';
 import { PcmRecorder } from './recorder.ts';
+import { CHUNK_FRAMES, type LatencyReport } from './takeJournal.ts';
 import { createVoxForgeChain, type VoxForgeChain } from './voxforge.ts';
 
 export interface PitchReading {
@@ -273,6 +274,36 @@ export class AudioEngine {
     return measured ?? this.outputLatencyMs + this.inputLatencyMs;
   }
 
+  /**
+   * The latency figures of the moment (15 Dec), for a take's record: what the browser reports, what was measured and
+   * how, what the recording allows for, the chain's hold, the quantum, the microphone's settings as applied. Figures,
+   * never a claim: `roundTripHow` says whether the round trip was measured on this device or taken from the browser.
+   */
+  latencyReport(): LatencyReport {
+    const c = this.ctx as AudioContext & { outputLatency?: number };
+    const measured = readMeasuredLatency();
+    const measuredApplies = this.measuredDeviceMs !== null;
+    const track = this.micStream?.getAudioTracks()[0];
+    const st = (track?.getSettings?.() ?? {}) as { latency?: number; echoCancellation?: boolean; noiseSuppression?: boolean; autoGainControl?: boolean; channelCount?: number; sampleRate?: number };
+    const flag = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
+    return {
+      userAgent: navigator.userAgent,
+      sampleRate: this.ctx.sampleRate,
+      baseLatencyMs: typeof c.baseLatency === 'number' ? Math.round(c.baseLatency * 1000 * 100) / 100 : null,
+      outputLatencyMs: typeof c.outputLatency === 'number' && c.outputLatency > 0 ? Math.round(c.outputLatency * 1000 * 100) / 100 : null,
+      inputLatencyMs: typeof st.latency === 'number' && st.latency > 0 ? Math.round(st.latency * 1000 * 100) / 100 : null,
+      roundTripMs: Math.round(this.roundTripMs * 100) / 100,
+      roundTripHow: measuredApplies ? 'measured' : 'reported',
+      measuredHow: measuredApplies && measured ? measured.how : null,
+      chainLatencyMs: Math.round(this.chainLatencyMs * 100) / 100,
+      quantumFrames: 128,
+      chunkFrames: CHUNK_FRAMES,
+      input: track
+        ? { label: this.inputLabel.value, echoCancellation: flag(st.echoCancellation), noiseSuppression: flag(st.noiseSuppression), autoGainControl: flag(st.autoGainControl), channels: typeof st.channelCount === 'number' ? st.channelCount : null, sampleRate: typeof st.sampleRate === 'number' ? st.sampleRate : null }
+        : null,
+    };
+  }
+
   /** The measured device round trip for the microphone in use (ms), or null when none has been measured for it. */
   get measuredDeviceMs(): number | null {
     const m = readMeasuredLatency();
@@ -439,6 +470,8 @@ export class AudioEngine {
     this.voiceFallback.value = null;
     this.voiceSilentFor = 0;
     this.micSource.connect(this.trim).connect(this.chain.input);
+    // The microphone itself, before the leveller and the chain, into the recorder's second input: the dry original (15 Dec).
+    if (this.recorder) this.micSource.connect(this.recorder.node, 0, 1);
     this.startLeveller();
     this.micOpen.value = true;
     // Talk-back may have been switched while the capture was on its way: the track is brought to the setting now wanted.
@@ -729,6 +762,7 @@ export class AudioEngine {
     const source = this.ctx.createMediaStreamSource(fresh);
     source.connect(this.trim);
     if (this.levelAnalyser) source.connect(this.levelAnalyser); // the leveller keeps listening to the voice, not to a silent old source
+    if (this.recorder) source.connect(this.recorder.node, 0, 1); // the dry original follows the microphone
     this.micSource.disconnect();
     this.micStream.getTracks().forEach((t) => t.stop());
     this.micSource = source;

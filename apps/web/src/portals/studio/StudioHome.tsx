@@ -3,6 +3,7 @@ import { formatMs } from '@singersvoice/protocol';
 import { useEffect, useState } from 'preact/hooks';
 import { IcMic, IcMusic, IcSparkle, IcTrash } from '../../components/icons.tsx';
 import { Page } from '../../components/Shell.tsx';
+import { UnfinishedTakes } from '../../components/UnfinishedTakes.tsx';
 import { href } from '../../lib/nav.ts';
 import type { PerformanceSummary, TrackSummary } from '../../lib/storage/types.ts';
 import { errorText, toast } from '../../lib/toast.ts';
@@ -52,6 +53,7 @@ export function StudioHome() {
   return (
     <Page title="Studio">
       <div class="stack" style="gap:18px">
+        <UnfinishedTakes onSaved={() => void withProvider(async (p) => setPerfs((await p.listPerformances()).slice(0, 3))).catch(() => undefined)} />
         <nav class="quick" aria-label="Studio tools">
           <a href={href('/studio/sing')} class="primary">
             <IcMic />

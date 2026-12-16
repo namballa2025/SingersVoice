@@ -83,6 +83,25 @@ Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subj
 - The engine's input leveller (raw mic peaks −18…−6 dBFS) and the chain's rider (−16 dBFS RMS) are kept: they
   feed the mesh and the ears; the bus rider does the final publish level.
 
+- **Lossless capture (15 Dec)** — transferable buffer pool, not SharedArrayBuffer: the site is not cross-origin
+  isolated and cannot be without breaking the Google sign-in popup, the Drive picker and the YouTube embeds; the
+  pool (32 × 85 ms) loses nothing in the lab. OPFS sync access handles in a worker (the only synchronous, durable file
+  write a browser has) with the worker's memory as the fallback — not IndexedDB chunks (an async write per chunk on
+  a straining device is what the pool is there to absorb; every browser with OPFS sync handles is one the app
+  supports). The files are the timeline (contiguous PCM; gaps as zeros; a cut truncates) rather than numbered chunk
+  files: recovery needs no reassembly and a 24-bit WAV is one header plus the file. The dry master alone is 24-bit;
+  the vocal stays 16-bit (its noise floor is the chain's, −60 dBFS and up; a join decodes the 16-bit file as before).
+  No dither at 24 bits. A stall is detected against the wall clock (`Date.now()` is what a worklet has: the wait between
+  two render bursts against the device's own callback period, learnt slowly so neither drift nor a phone's 20 ms
+  bursts count) and reported, never "repaired" by inserting silence; a skipped quantum (`currentFrame` jumped) the
+  same — the browser's capture FIFO delivers the frames in order after a skip, so a hole put in would push the voice
+  late by the skip (tried first as silence; measured in the sandbox: a 1 024-frame skip at a take's second block
+  whenever the take starts on a brand-new context's first quanta, the files exact against the clock without it). The dry tap is before the leveller's trim
+  (the original, untouched by any gain). Web Locks say whether another tab is singing a take (a heartbeat alone
+  cannot tell a slow tab from a dead one within 30 s). One support switch (`sv.audio.losslessCapture`), no UI flags:
+  the owner wants plain features. The manifest keeps the project's own schema (`audio` block, `singersvoice.take.v1`
+  on disk) rather than the specification's illustrative one — the fields are the same facts under this app's names.
+
 ## Picture
 - **10 Dec — the camera is asked for 4:3 and the saved take is a quarter (not half) bigger than the show stage**
   (`cameraSize` 1440×1080 / 960×720; `SOLO_SCALE` 1.25, the crown 8 % down): a phone's 4:3 sensor asked for 16:9 cuts

@@ -1,5 +1,5 @@
 /** Build and save performance manifests for solo (Studio) and live (Meets) takes. */
-import { newId, tempExpiry, type FileEntry, type PerformanceJoin, type PerformanceKind, type PerformanceManifest, type PerformanceSinger, type TrackPackageV2 } from '@singersvoice/protocol';
+import { newId, tempExpiry, type FileEntry, type PerformanceAudio, type PerformanceJoin, type PerformanceKind, type PerformanceManifest, type PerformanceSinger, type TrackPackageV2 } from '@singersvoice/protocol';
 import { sha256Blob } from './hash.ts';
 import { appBuild, platformName } from './platform.ts';
 import type { PerformanceSummary, Progress } from './storage/types.ts';
@@ -17,6 +17,12 @@ export interface TakeResult {
   videoOffsetMs: number | null;
   /** The cut-out's frame 0 on the take's timeline (like `videoOffsetMs`). */
   cutoutOffsetMs?: number | null;
+  /** The dry original, 24-bit (15 Dec): the microphone before the chain, on the vocal's own timeline; null when none was captured. */
+  dry?: Blob | null;
+  /** The capture record (15 Dec): encodings, latency figures, faults. */
+  audio?: PerformanceAudio;
+  /** The take's copy on this device, written as it was sung (audio/takeStore.ts): removed once the take is saved. */
+  storedTakeId?: string | null;
   latencyCompMs: number;
   sampleRate: number;
   startedAtEpochMs: number;
@@ -38,6 +44,8 @@ export async function buildManifest(
     hostName?: string;
     /** A take sung over another performance (join.ts). */
     join?: PerformanceJoin;
+    /** The settings the take was sung with, when not the ones in force now (a take recovered after a closed page). */
+    settings?: { playback: PerformanceManifest['playback']; fx: PerformanceManifest['fx'] };
   },
 ): Promise<PerformanceManifest> {
   const files: FileEntry[] = [{ name: 'vocal.wav', mimeType: 'audio/wav', size: take.vocal.size, sha256: await sha256Blob(take.vocal) }];
@@ -49,8 +57,10 @@ export async function buildManifest(
     const ext = take.cutout.type.includes('mp4') ? 'mp4' : 'webm';
     files.push({ name: `cutout.${ext}`, mimeType: take.cutout.type, size: take.cutout.size, sha256: await sha256Blob(take.cutout) });
   }
+  if (take.dry && take.dry.size) files.push({ name: 'dry.wav', mimeType: 'audio/wav', size: take.dry.size, sha256: await sha256Blob(take.dry) });
   const createdAt = new Date(take.startedAtEpochMs || Date.now()).toISOString();
-  const a = audioSettings.peek();
+  const current = audioSettings.peek();
+  const a = opts.settings ? { tempo: opts.settings.playback.tempo, keyShift: opts.settings.playback.keyShift, backingGain: opts.settings.playback.backingGain, params: opts.settings.fx } : current;
   return {
     schema: 'singersvoice.performance.v2',
     performanceId: opts.performanceId ?? newId('perf-'),
@@ -80,11 +90,12 @@ export async function buildManifest(
     playback: { tempo: a.tempo, keyShift: a.keyShift, backingGain: a.backingGain },
     fx: a.params,
     device: { userAgent: navigator.userAgent, platform: platformName, headphones: null, build: appBuild },
+    ...(take.audio ? { audio: take.audio } : {}),
     files,
     notes: '',
   };
 }
 
 export async function saveTake(manifest: PerformanceManifest, take: TakeResult, onProgress?: Progress): Promise<PerformanceSummary> {
-  return withProvider((p) => p.savePerformance(manifest, { vocal: take.vocal, video: take.video && take.video.size ? take.video : null, cutout: take.cutout && take.cutout.size ? take.cutout : null }, onProgress));
+  return withProvider((p) => p.savePerformance(manifest, { vocal: take.vocal, video: take.video && take.video.size ? take.video : null, cutout: take.cutout && take.cutout.size ? take.cutout : null, dry: take.dry && take.dry.size ? take.dry : null }, onProgress));
 }
