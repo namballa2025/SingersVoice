@@ -2,6 +2,23 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026, 13:33 — the new build's first log: the static before the first line, the levels reset undone by Drive, the picture behind the voice, the review's bar (PPDTrial13_Both.mp4)
+- The owner: "a lot better output" — a restore point asked for (`restore/RP_Decent_16DEC` = 13ca64d); "the first 2 seconds,
+  when no vocals, lot of static getting picked by the mic and doubling the noise effect"; "the video is 1-2 seconds behind";
+  the review's progress bar missing, no ← / → nor wheel; "Vocal alignment" wrapped one word under the other, "lot of
+  other screens too".
+- Read (`audio-modes.md` "16 Dec 2026, 13:33"): the static = the microphone's floor through a gate opened by the loud
+  rule once the voice's recent level had fallen to −45 in a long intro (a quiet microphone: the voice −30 raw, the room
+  −60), lifted by the chain's gains and the +12 vocal balance; the levels reset had been undone within two seconds by an
+  older Config-folder copy (`pullSettings`), and the app settings (`output: speakers`) came the same way — Hear myself off
+  for the take's first 17 s; the saved show drawn at ten frames a second, its own cut-out's delay counted in ticks →
+  800 ms behind; the review's timeline styled under `.controls` alone.
+- Corrections during the work: the mix meter's "track −100 for six seconds" was the track's own silent leader (the
+  karaoke video's title cards), not a meter fault — the ears' capture confirmed it; the first lab scenario for the breath
+  did not fail on the old rule (the lab's voice sets `singRef` higher and it had not fallen far enough) — moved to 8.5 s
+  into the break, where it fails 1 dB down on the old rule and passes 32 dB down on the new.
+- Not done: nothing of the chain's sound; the capture card's 30 Hz buzz is the owner's recorder, said so.
+
 ## 16 Dec 2026, 06:29 — the first two session logs read: the levels at their limits, echo cancellation muting the voice, the breaker wrong, the trim's memory, a muted microphone (Trial13.mp4)
 - The owner: "horrible output, please check the recording and as well as logs — please inspect where the issue is,
   why the vocals failing. I suggest you can go back to the restore point what went wrong and get the fix from there too."

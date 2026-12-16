@@ -14,7 +14,7 @@ import { FxPanel, PresetChips } from '../../components/FxPanel.tsx';
 import { IcCamera, IcCameraOff, IcDownload, IcFlip, IcHeadphones, IcHome, IcImage, IcPause, IcPlay, IcShare, IcSkipBack, IcSliders, IcStop, IcTv, IcZoom } from '../../components/icons.tsx';
 import { KaraokeVideo } from '../../components/KaraokeVideo.tsx';
 import { CueDeck, LyricsPanel } from '../../components/LyricsPanel.tsx';
-import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice, SilentMicNotice } from '../../components/MicStatus.tsx';
+import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice, SilentMicNotice, QuietMicNotice } from '../../components/MicStatus.tsx';
 import { EarsDelayNote, EarsLevel, EarsTrack, ListeningChip, ListeningChoice, MixBalance } from '../../components/MixBalance.tsx';
 import { SeekBar } from '../../components/SeekBar.tsx';
 import { SoundSettingsPanel, VoicePreview } from '../../components/SoundPreview.tsx';
@@ -785,6 +785,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
           />
           <NoisyMicNotice engine={engine} />
           <SilentMicNotice engine={engine} />
+          <QuietMicNotice engine={engine} />
           {phase === 'countdown' && app.countIn && (
             <span class="chip ok" data-count-along>
               Say 3 · 2 · 1 with the clicks — that times your earphones for the recording
@@ -1090,6 +1091,25 @@ export function Review(props: {
     }
   };
   const skip = (deltaMs: number) => seekTo(tMs.peek() + deltaMs);
+  // The keys (16 Dec 13:33): ← / → five seconds, with Shift thirty, Space plays and pauses — anywhere on the review but in a
+  // field or on a button (those have their own keys: the seek bar's range steps by itself, a button fires on Space).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.closest('input, textarea, select, button, a, [contenteditable]') || t.isContentEditable)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        skip((e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 30_000 : 5_000));
+      } else if (e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault();
+        if (playing) stop();
+        else void play();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [playing]);
 
   async function saveTake(state: 'temp' | 'kept'): Promise<void> {
     if (!take.vocal.size && !take.video) return;
@@ -1202,8 +1222,8 @@ export function Review(props: {
               <IcSkipBack style="transform:scaleX(-1)" />
             </button>
             <MixBalance compact what="in the recording" />
-            <div style="flex:1">
-              <div class="label">Vocal alignment {nudge >= 0 ? '+' : ''}{nudge} ms</div>
+            <div style="flex:1 1 14em;min-width:12em">
+              <div class="label" style="white-space:nowrap">Vocal alignment {nudge >= 0 ? '+' : ''}{nudge} ms</div>
               <input type="range" min={-600} max={600} step={10} value={nudge} onInput={(e) => setNudge(Number((e.currentTarget as HTMLInputElement).value))} data-review-align />
             </div>
           </div>

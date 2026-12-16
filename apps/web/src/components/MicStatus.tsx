@@ -95,6 +95,22 @@ export function SilentMicNotice(props: { engine: AudioEngine | null }) {
   );
 }
 
+/**
+ * A quiet microphone (16 Dec 13:33 — `engine.inputQuiet`): the trim at its top for eight seconds of singing — the voice is
+ * lifted by all the app has, and the microphone's own hiss with it. What helps is at the microphone: closer, or its gain up.
+ */
+export function QuietMicNotice(props: { engine: AudioEngine | null }) {
+  const quiet = props.engine?.inputQuiet.value ?? false;
+  const info = props.engine?.inputInfo.value ?? null;
+  const trim = props.engine?.inputTrimDb.value ?? 0;
+  if (!quiet || !info) return null;
+  return (
+    <span class="chip warn" data-quiet-mic>
+      Your microphone is quiet: the app is lifting it +{trim} dB, as far as it goes, and the microphone's own hiss comes up with it. Sing closer to it, or turn the microphone's own gain up (a HyperX QuadCast has the knob underneath).
+    </span>
+  );
+}
+
 /** The instrument's level, in plain steps. */
 export const INSTRUMENT_LEVELS = [-12, -9, -6, -3, 0, 3, 6, 9, 12];
 export const dbLabel = (db: number): string => (db > 0 ? `+${db} dB` : `${db} dB`);

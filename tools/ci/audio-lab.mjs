@@ -311,6 +311,38 @@ const results = await page.evaluate(async () => {
     out.start = r;
   }
 
+  // 0e. A quiet microphone (16 Dec 13:33 — the owner's QuadCast: the voice at −30 dBFS raw, the room at −60): the voice's
+  //     recent level (`singRef`) falls between phrases, 2 dB/s to −45, and the loud rule measures against it — after seven
+  //     seconds of rest (a song's intro) a breath, a whisper, the room's own hiss 13 dB over the floor passed it, and the
+  //     chain's gains and the mix's rider then lifted that hiss to the singing's level: the "static" before the first line
+  //     of every take. Outside a phrase a loud or bright sound now stands OUT_OF_PHRASE_OVER_ROOM_DB over the floor as well:
+  //     the breaths stay the room, the "s" that starts the next word (24 dB over it) and the quiet phrase come through as before.
+  {
+    const r = {};
+    for (const gate of [false, true]) {
+      const ctx = await offline(14.5, 1, true);
+      const chain = L.createVoxForgeChain(ctx, true);
+      chain.apply({ ...L.presetParams('studio'), gtOn: gate, rvOn: false, rdOn: false });
+      noise(ctx, -60, 14.5).connect(chain.input); // the room, all along
+      voice(ctx, -30, 2, 0.5).connect(chain.input); // a quiet phrase…
+      shapedNoise(ctx, -46, 0.7, 5.0, 300, 3000, 0.05).connect(chain.input); // …a breath 2.5 s into the break (the voice's level fallen 5 dB: still over the breath)…
+      shapedNoise(ctx, -46, 0.7, 11.0, 300, 3000, 0.05).connect(chain.input); // …another 8.5 s in (the level fallen to −45: the breath within 3 dB of it — "loud" before 13:33)…
+      shapedNoise(ctx, -36, 0.1, 12.9, 5000, 10000, 0.01).connect(chain.input); // …the "s" starting the next word…
+      voice(ctx, -30, 1, 13).connect(chain.input); // …the next phrase
+      chain.output.connect(ctx.destination);
+      const d = (await ctx.startRendering()).getChannelData(0);
+      r[gate ? 'on' : 'off'] = {
+        breath1: +rmsDb(d, 5.15, 5.65).toFixed(1),
+        breath2: +rmsDb(d, 11.4, 11.7).toFixed(1),
+        room: +rmsDb(d, 7.0, 8.5).toFixed(1),
+        sibilant: +rmsDb(d, 12.91, 12.99).toFixed(1),
+        voice: +rmsDb(d, 13.3, 13.9).toFixed(1),
+        phrase: +rmsDb(d, 0.8, 2.4).toFixed(1),
+      };
+    }
+    out.quietMic = r;
+  }
+
   // 0c. A narrowband microphone (10 Dec): the chain told a phone-call line is in (setNarrowband) rolls off what the line
   //     cannot carry — a voice band-limited to 7 kHz with the codec's grit above it: the output's 8–16 kHz far down, the
   //     voice's level kept; a full-band voice through the chain as the preset asks is untouched by the fitting being off.
@@ -955,6 +987,11 @@ console.log(JSON.stringify(results, null, 1));
   check(Math.abs(st0.on.voice - st0.off.voice) < 0.5, `a clean start: the first phrase through whole (${st0.on.voice} vs ${st0.off.voice} dBFS)`);
   check(Math.abs(st0.on.onset - st0.off.onset) < 3, `a clean start: the first phrase's first 50 ms through (${st0.on.onset} vs ${st0.off.onset} dBFS; 16 Dec: a vowel from silence opens the gate on its first clear period, 15–20 ms in — a jump in level alone no longer opens it between phrases, since a key press or a thump is that too)`);
   check(st0.off.later - st0.on.later >= 12, `a clean start: a hiss burst after the voice, 16 dB under it, is the room (${st0.off.later} → ${st0.on.later} dBFS)`);
+  const qm = results.quietMic;
+  check(qm.off.breath1 - qm.on.breath1 >= 15, `a quiet microphone: a breath 2.5 s into a break, 13 dB over the room (${qm.off.breath1} dBFS with the gate off) leaves at ${qm.on.breath1} dBFS (${(qm.off.breath1 - qm.on.breath1).toFixed(1)} dB down — the room, not a word)`);
+  check(qm.off.breath2 - qm.on.breath2 >= 25, `a quiet microphone: a breath 8.5 s into the break, the voice's recent level fallen to −45 (${qm.off.breath2} → ${qm.on.breath2} dBFS, ${(qm.off.breath2 - qm.on.breath2).toFixed(1)} dB down — before 16 Dec 13:33 it was "loud" and the gate opened on it: 1 dB down, the chain's gains lifting it to a quiet line's level)`);
+  check(Math.abs(qm.on.sibilant - qm.off.sibilant) < 4, `a quiet microphone: the "s" that starts the next word, 24 dB over the room, comes through (${qm.on.sibilant} vs ${qm.off.sibilant} dBFS)`);
+  check(Math.abs(qm.on.voice - qm.off.voice) < 0.5 && Math.abs(qm.on.phrase - qm.off.phrase) < 0.5, `a quiet microphone: the quiet phrases through whole (${qm.on.voice} vs ${qm.off.voice}; ${qm.on.phrase} vs ${qm.off.phrase} dBFS)`);
   const nb = results.narrowband;
   check(nb.plain.hi - nb.fitted.hi >= 20, `a narrowband microphone: fitted to it the chain leaves ${nb.fitted.hi} dBFS above 8.5 kHz where the plain chain leaves ${nb.plain.hi} (the codec's grit and the exciter's sparkle on it gone)`);
   check(Math.abs(nb.fitted.voice - nb.plain.voice) < 1.5, `a narrowband microphone: the voice's level kept (${nb.fitted.voice} vs ${nb.plain.voice} dBFS; within 1.5 — the fitted chain's exciter is off and its gate releases slower, so the voice's deepest troughs read a shade lower: 1.1 dB on 15 Dec, with the gate as it was before that day as well)`);

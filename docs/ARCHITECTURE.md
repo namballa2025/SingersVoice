@@ -842,7 +842,10 @@ own canvas — 1920×1080 or 1280×720, `showSize` — (the meet's background dr
 compositor over the same cut-outs the stage draws — the remote frames are unpacked once and
 shared, `UnpackedFrame`), its own audio bus on the engine's context (backing track + own vocal
 after FX, held back by the same quarter second through a DelayNode — and this device's own cut-out
-through a frame ring, so its picture is in step with its sound — plus every other singer's vocal as
+through a ring of stamped frames (`DelayedCanvas`, `pickDelayedFrame`: the frame drawn a lag ago in TIME — 16 Dec
+13:33: the ring was counted in ticks of the show's timer, eight for 250 ms at 30 a second, and on the owner's straining
+Mac the timer ran at ten a second: the picture 800 ms behind the voice, "the video 1–2 seconds behind"), so its
+picture is in step with its sound — plus every other singer's vocal as
 it arrives — through the shared **mix bus** (`audio/mixBus.ts`, below)). In the **Studio** that is
 what a take records: one MediaRecorder on a **hand-fed video track** (`video/canvasTrack.ts`: a
 `MediaStreamTrackGenerator` that gets every frame the drawing loop draws, as a VideoFrame, where
@@ -1361,12 +1364,16 @@ it and the loop watch then needs more. **And the loop itself is listened for** (
 is the voice monitor; `audio/loopVerdict.ts`): the microphone against the monitor's output in the top of the band
 (2.5 kHz and up) at lags 8–140 ms — a copy of the monitor at a positive lag can only have come through the room, the
 voice back out of the speakers. A held note does match itself a period on and at its vibrato's cycle (170–250 ms, which
-the lag range stops short of), so a strong reading (0.25 and over) counts only CLEAN — the gate heard no voice for most
-of that second, a breath or a rest, nothing periodic there to match itself (two clean readings in a row at one lag) —
-or, while singing, when the lag STAYS over a change of pitch of 15 % and more across three readings (a period's comb
-moves with every note, a room's lag never does) — or saturated, when the microphone's whole band is pinned near full
-scale (−9 dBFS RMS and over, a crest no voice holds) with a match of 0.6 and more for two readings: a roar that has gone
-round enough times to be nothing but itself, voiced and on one pitch as a squeal is. The verdict is believed whatever was tapped: Hear myself off and the
+the lag range stops short of — and a period on: the owner's own held notes read 0.3–0.58 at 8–13 ms, 16 Dec 13:33), so
+a strong reading (0.25 and over) counts only CLEAN — the gate heard no voice for most of that second, a breath or a
+rest, nothing periodic there to match itself (two clean readings in a row at one lag) — or saturated, when the
+microphone is pinned near full scale (its whole band −9 dBFS RMS and over, or the raw peak −3 and over: the leveller
+pulls its trim down on a roar; a crest no voice holds) with a match of 0.6 and more for two readings: a roar that has
+gone round enough times to be nothing but itself, voiced and on one pitch as a squeal is; and never under the device's
+own round trip (the output and input latencies the browser reports — 16 ms on the owner's Mac: a shorter lag is the
+voice's own period). A third rule of the afternoon — the lag staying while the pitch moved — is gone (13:33): a
+period's comb has a tooth every few milliseconds, closer than any agreement window, so it could only ever fire on
+singing. The verdict is believed whatever was tapped: Hear myself off and the
 choice set to speakers (`speakersHeard` 'roar') — the loop cannot stand without the monitor. The level-based breaker of
 the same night (the processed voice held over −9 dBFS RMS) is gone: it fired on the owner's own loud line with the
 chain's output gain at +8.5 dB and cut Hear myself mid-take) — and, in a live meet,
@@ -1422,7 +1429,14 @@ it, and the floor then climbs 60 dB/s for two seconds; before any voice has been
 onset (6 dB over the quietest of the last third of a second) or a window that is alive (periods moving over 1 % or
 levels over 1.5 dB) — a whine shows neither; a STEADY TONE (periods within 0.4 % and levels within 0.5 dB over a third
 of a second, three adjacent bins carrying 80 % of the frame, for 1.5 s) is a machine, closes the gate and becomes the
-room; a note that is going (voiced within 0.3 s) is followed down to 2 dB over the floor. **And the noise suppressor
+room; a note that is going (voiced within 0.3 s) is followed down to 2 dB over the floor. **16 Dec 13:33: outside a
+phrase the level and brightness rules also want the sound 16 dB over the floor** (`OUT_OF_PHRASE_OVER_ROOM_DB`) — they
+measure against the voice's recent level, which falls 2 dB/s between phrases to −45, and on a quiet microphone (the
+owner's QuadCast: the voice at −30 dBFS raw, the room at −60) it fell to where a breath, a whisper, the room's own hiss
+passed them seven seconds into a song's intro; the chain's gains and the mix's rider lifted that hiss to a quiet
+line's level — the "static" before the first line of every take. A word's "s" or a shout starting a phrase stands
+20 dB and more over any room. The gate reports what opened it (`openedBy`: voiced / loud / bright / transient
+counts) and the session log's snapshot carries it. **And the noise suppressor
 inside it**: a 128-frame / 64-hop short-time spectrum (root-Hann in and out — exact reconstruction, 2.7 ms of
 delay, the same with the gate off) learns the noise's spectrum while the gate is closed and the input within 10 dB
 of its floor (a one-second follower, symmetric), and takes it out of every frame with a decision-directed Wiener
@@ -1430,7 +1444,10 @@ gain per bin (Ephraim–Malah's smoothing at 0.98 per 128 frames, so no musical 
 gate's own gain applied after on the delayed signal; a clean microphone's noise is too quiet to learn as anything.
 The worklet reports `noiseDb` (the learnt noise), `nsDb` (what came out), `steady`, `steadyTones`, `delayFrames`;
 the engine's `inputNoiseDb` (the noise less the leveller's trim) puts a "Noisy microphone" chip on the stage over
-−45 dBFS (`NoisyMicNotice`: system boost off, away from the computer, another microphone), and the leveller raises
+−45 dBFS (`NoisyMicNotice`: system boost off, away from the computer, another microphone), a "quiet microphone" chip
+(`QuietMicNotice`, 16 Dec 13:33: the trim at the reach's top for eight seconds of singing, `engine.inputQuiet` —
+the app is lifting it as far as it goes and the microphone's hiss with it: sing closer, or the microphone's own gain up;
+a HyperX QuadCast has the knob underneath), and the leveller raises
 the trim only after the gate has heard a voice within two seconds (it had lifted the hiss's peaks +12 dB as quiet
 singing). Audio lab §0d on the recording's case (hiss −36 dBFS, whines at 1000 and 1150 Hz at −40, phrases −16): the
 static before the first phrase leaves the chain at −52.7 dBFS (−19.2 with the gate off), the breaks 35 dB under the
@@ -1507,13 +1524,19 @@ place (`applyFx`), nothing restarts — and **Save my sound** writes both Config
 every change as well, restored from localStorage at once at the start, and, signed in to Drive, from
 the Config folder at every start with the newer copy winning file by file (`restoreSettingsAtStart`,
 `pullSettings`: `updatedAt` on both files — a change made here is never undone by an older copy in
-the folder; a copy saved from another device comes across) and re-applied on every stage (the chain
+the folder; a copy saved from another device comes across; 16 Dec 13:33: the one-time levels reset is
+a mark in the sound settings themselves, `levelsV6`, and a copy without it — local or pulled — is
+reset as it is read and stamped now, since the first reset, keyed on the device, was undone within two
+seconds by an older copy in the folder) and re-applied on every stage (the chain
 is built from the settings as the microphone opens). The recording, the review and the saved
 performance agree: the review's *Play mix* plays the take through the mix bus
 (`audio/takePlayback.ts`) exactly as the show recorder mixed it, and the device's Track / Vocal
 volume starts at 0 / 0 (`MIX_TRACK_DEFAULT_DB`, `MIX_VOCAL_DEFAULT_DB`, 1.5 dB steps, a *Default*
 button back): the mix itself has the voice in front of the music (`MIX_TARGETS`, the mix bus above),
-under the same guard and ceiling. **The singer's own ears are PERFORMER MODE**: the voice goes to the
+under the same guard and ceiling. The review's bar (`components/SeekBar.tsx`) is dragged, stepped
+with the keys (← / → five seconds, Shift thirty; Space plays and pauses) or wheeled (five seconds a
+notch); its styles are the timeline's wherever it is drawn (16 Dec 13:33: they were the stage bar's
+alone, and the review had no bar to see). **The singer's own ears are PERFORMER MODE**: the voice goes to the
 monitor through a rider of its own (`AudioEngine.rideMonitor`, `MONITOR_RIDER` to `PERFORMER_MONITOR`: half
 as loud as the published voice, plus the singer's *Your voice in your ears* offset — `setMonitorLevel`,
 `AudioPluginSettings.monitorDb`, ±12 dB since 16 Dec 06:29, was ±24) over the track at their own level (*Track in your ears* — 16 Dec: a 1.5 dB stepper

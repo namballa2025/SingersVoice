@@ -121,6 +121,7 @@ const NS_LEARN_RUN = 10; // …and only once that has held for this many hops on
 const NS_LEARN_CLOSED_S = 2; // …or, whatever its period, once the gate has been shut this long on end (and from the start until a first voice is heard): a whine the gate rejected (no onset, steady) is periodic and IS the noise; music or a doubted voice between phrases is learnt only through a long break
 const SUSTAIN_HOPS = 6; // outside a phrase a loud or bright sound counts once it has lasted this many hops (32 ms) within SUSTAIN_DB of its loudest: a word's "s", never a click's ring
 const SUSTAIN_DB = 6;
+const OUT_OF_PHRASE_OVER_ROOM_DB = 16; // …and (16 Dec, 13:33) stands this far over the floor: the loud and bright rules measure against the voice's recent level, which falls between phrases (SING_REF_FALL) toward SING_REF_MIN — on a quiet microphone (the owner's QuadCast: the voice at −30 dBFS raw, the room at −60) it fell to where a breath, a whisper, the room's own hiss passed them, and the chain's gains and the mix's rider lifted that hiss to the singing's level: the "static" before the first line of every take. A word's "s" or a shout starting a phrase stands 20 dB and more over any room
 const DEEP_DB = 12; // outside a phrase the shut gate goes this much deeper than its range: the stages behind (the parallel compressor's makeup, the rider's lift) bring a softened click halfway back; a breath right after a phrase still gets the range alone
 const FRAME = 128; // the suppressor's frame (its delay: 2.7 ms at 48 kHz)…
 const FHOP = 64; // …and hop
@@ -214,6 +215,7 @@ class SvGateProcessor extends AudioWorkletProcessor {
     this.halfDip = 0; // how far below zero the NSDF is half a period in (a sine: 1; a voice: near 0 or less)
     this.hopLevelDb = -120;
     this.inPhrase = false; // within PHRASE_S of a voiced hop (16 Dec)
+    this.openedBy = { voiced: 0, loud: 0, bright: 0, transient: 0 }; // openings of a shut gate, by the rule that opened it (reported; the log)
     this.loudRun = 0; // consecutive loud hops within SUSTAIN_DB of the run's loudest (16 Dec)
     this.loudRunMax = -120;
     this.brightRun = 0; // …and bright ones
@@ -466,8 +468,9 @@ class SvGateProcessor extends AudioWorkletProcessor {
       this.brightRun = brightNow ? 1 : 0;
       this.brightRunMax = brightNow ? hopDb : -120;
     }
-    const loud = loudNow && (phrase || this.loudRun >= SUSTAIN_HOPS);
-    const bright = brightNow && (phrase || this.brightRun >= SUSTAIN_HOPS);
+    const farOverRoom = hopDb >= this.floorDb + OUT_OF_PHRASE_OVER_ROOM_DB;
+    const loud = loudNow && (phrase || (this.loudRun >= SUSTAIN_HOPS && farOverRoom));
+    const bright = brightNow && (phrase || (this.brightRun >= SUSTAIN_HOPS && farOverRoom));
     // A transient opens the gate at once within a phrase (a syllable's plosive, a word's "t") — before 16 Dec at any time
     // (before the first voice only a dark one): a plosive that starts a phrase is softened for the few ms until its vowel.
     const transient = phrase && overRoom && hopDb - this.prevHopDb >= parameters.transientDb[0] && hopDb > -50 && (this.heardVoice || hfRatio < HF_RATIO);
@@ -475,6 +478,8 @@ class SvGateProcessor extends AudioWorkletProcessor {
     this.voiced = voiced;
     this.inPhrase = phrase;
     this.evidence = this.clock >= this.warmEnd && (voiced || loud || bright || transient);
+    // What opened a shut gate (the log, 16 Dec 13:33: which rule let the room in before the first line).
+    if (this.evidence && !this.open && this.clock >= this.holdUntil) this.openedBy[voiced ? 'voiced' : loud ? 'loud' : bright ? 'bright' : 'transient']++;
     if (voiced) this.holdUntil = this.clock + Math.round(parameters.hold[0] * sampleRate);
     else if (this.evidence) this.holdUntil = Math.max(this.holdUntil, this.clock + Math.round(SHORT_HOLD_S * sampleRate));
     // The bandwidth: this hop's ratio into the ring — only where the reference band itself carries something (a sound
@@ -733,7 +738,7 @@ class SvGateProcessor extends AudioWorkletProcessor {
       const nsDb = this.nsSumIn > 0 ? 10 * Math.log10(this.nsSumOut / this.nsSumIn + 1e-12) : 0;
       this.nsSumIn = 0;
       this.nsSumOut = 0;
-      this.port.postMessage({ type: 'gate', floorDb: Math.round(floorDb), gainDb: Math.round(gainDb * 10) / 10, voiced: this.voiced, singRef: Math.round(this.singRef), heardVoice: this.heardVoice, bandRatio: this._bandRatio(), bandHops: this.bandHops, noiseDb: Math.round(noiseDb), nsDb: Math.round(nsDb * 10) / 10, steady: this.steady, steadyTones: this.steadyTones, delayFrames: FRAME });
+      this.port.postMessage({ type: 'gate', floorDb: Math.round(floorDb), gainDb: Math.round(gainDb * 10) / 10, voiced: this.voiced, singRef: Math.round(this.singRef), heardVoice: this.heardVoice, bandRatio: this._bandRatio(), bandHops: this.bandHops, noiseDb: Math.round(noiseDb), nsDb: Math.round(nsDb * 10) / 10, steady: this.steady, steadyTones: this.steadyTones, delayFrames: FRAME, openedBy: { ...this.openedBy } });
     }
     return true;
   }

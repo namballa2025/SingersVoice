@@ -533,6 +533,7 @@
   }
   .controls.compact > .row.between > * {
     min-width: 0;
+    flex-shrink: 1;
     overflow: hidden;
   }
   .controls.compact > .row.between .chip,
@@ -554,20 +555,23 @@
     min-height: 44px;
   }
 }
-.controls .timeline {
+/* The timeline (the stage's bar, the review's, a meet's): the position, a bar, the length — 16 Dec 13:33: styled wherever it
+   is drawn (it was styled under .controls alone, so the review's timeline had no bar to see or to drag, and its two times
+   stood one over the other). */
+.timeline {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   font-size: 0.8em;
 }
-.controls .timeline .track {
+.timeline .track {
   position: relative;
   height: 8px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.18);
 }
-.controls .timeline .track > i {
+.timeline .track > i {
   position: absolute;
   left: 0;
   top: 0;

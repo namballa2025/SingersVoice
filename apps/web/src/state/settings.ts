@@ -221,40 +221,33 @@ function sanitizeAudio(a: AudioPluginSettings, onLoad = false): AudioPluginSetti
   let params = clampParams(a.params ?? {});
   let backingGain = Number.isFinite(Number(a.backingGain)) ? Number(a.backingGain) : 0.85;
   let monitorDb = Number.isFinite(Number(a.monitorDb)) ? Number(a.monitorDb) : 0;
-  // 16 Dec (late), once per device: the ears' track and voice and the chain's input / output gains back to their defaults (see AppSettings.levelsV6).
-  if (onLoad && !levelsDone()) {
+  // 16 Dec (late): the ears' track and voice and the chain's input / output gains back to their defaults once — for any copy
+  // without the mark, local or pulled from the Config folder (the owner's first reset came back within two seconds from an
+  // older copy in Drive, 16 Dec 13:33: the voice in the ears at the clamp, the track +6, the chain +2.5 / +8.5 as before).
+  // The reset copy is stamped now, so it is the newer one on every device from here; the stage says so once on a load.
+  let updatedAt = a.updatedAt;
+  let levelsV6 = a.levelsV6 === true;
+  if (!levelsV6) {
     const was = { backingGain, monitorDb, inGain: params.inGain, outGain: params.outGain, trackDb: appSettingsRaw().trackDb, vocalDb: appSettingsRaw().vocalDb };
-    const moved = Math.abs(backingGain - 0.85) > 0.01 || monitorDb !== 0 || params.inGain !== 0 || params.outGain !== 0 || was.trackDb !== 0 || was.vocalDb !== 0;
+    const moved = Math.abs(backingGain - 0.85) > 0.01 || monitorDb !== 0 || params.inGain !== 0 || params.outGain !== 0 || (onLoad && (was.trackDb !== 0 || was.vocalDb !== 0));
     backingGain = 0.85;
     monitorDb = 0;
     params = { ...params, inGain: 0, outGain: 0 };
-    markLevelsDone();
-    if (moved) levelsReset.value = true;
+    levelsV6 = true;
+    updatedAt = new Date().toISOString();
+    if (moved && onLoad) levelsReset.value = true;
   }
   return {
     ...AUDIO_SETTINGS_DEFAULTS,
     ...a,
+    updatedAt,
+    levelsV6,
     params: factory ? applyPreset(params, factory) : params,
     tempo: Math.min(1.5, Math.max(0.5, Number(a.tempo) || 1)),
     keyShift: Math.min(6, Math.max(-6, Math.round(Number(a.keyShift) || 0))),
     backingGain: Math.min(EARS_TRACK_GAIN_MAX, Math.max(EARS_TRACK_GAIN_MIN, backingGain)),
     monitorDb: Math.min(EARS_DB_MAX, Math.max(EARS_DB_MIN, monitorDb)),
   };
-}
-const LEVELS_KEY = 'sv.levelsV6';
-function levelsDone(): boolean {
-  try {
-    return localStorage.getItem(LEVELS_KEY) === '1';
-  } catch {
-    return true;
-  }
-}
-function markLevelsDone(): void {
-  try {
-    localStorage.setItem(LEVELS_KEY, '1');
-  } catch {
-    /* no storage */
-  }
 }
 /** The app settings as stored, for the audio reset's record (the signal itself is made after this). */
 function appSettingsRaw(): { trackDb: number; vocalDb: number } {

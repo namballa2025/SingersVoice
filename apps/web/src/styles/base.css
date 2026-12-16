@@ -541,8 +541,14 @@ h3 {
   flex-wrap: wrap;
   min-width: 0;
 }
+/* A row's items keep their width and wrap to the next line as a whole when the row is tight (16 Dec 13:33) — before, an
+   item could be squeezed to nothing and its words fell one under the other ("Vocal / align / ment" on the review). An item
+   is never wider than the row: a long sentence takes a line of its own and wraps inside it. An inline `flex: 1` (a search
+   box, the review's alignment slider) still shares the room; give it a basis (`flex: 1 1 14em`) so it wraps as a whole too. */
 .row > * {
   min-width: 0;
+  flex-shrink: 0;
+  max-width: 100%;
 }
 .row.between {
   justify-content: space-between;

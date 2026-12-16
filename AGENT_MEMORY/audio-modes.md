@@ -684,3 +684,62 @@ log says whether the loop look ever fires on them.
 **On "go back to the restore point"**: the 15 Dec state (SVLowLatency) had the static, the whine, the +21 dB track and
 no speakers handling at all; the logs point at four exact causes, all fixed above, and the log itself is what tells
 them apart — a rollback would have thrown that away. Said to the owner.
+
+## 16 Dec 2026, 13:33: the first log of the new build (trial_13ca64d3b31b_2026-12-16_13-33-34, PPDTrial13_Both.mp4)
+
+The owner: "a lot better output" — then: static in the first seconds before the vocals ("picked by the mic and doubling the
+noise effect"), the video 1–2 s behind the audio in the saved file, the review's progress bar missing (no keys, no wheel),
+"Vocal alignment" broken one word under the other (and the like on other screens). The restore point `restore/RP_Decent_16DEC`
+= 13ca64d.
+
+**Measured** (the merged file: 0–69.9 s the owner's capture card recording of the screen and the ears; 69.9 s on, the saved
+show, its first 4.4 s trimmed by the owner's cut):
+- The capture's first seconds carry a 30 Hz buzz with harmonics to 17 kHz at −30 dB — the capture card's own (the frame
+  rate), louder while the screen is still; the app's ears were silent then (`ears −120`, Hear myself off) — not ours.
+- The saved file's intro (the track's first 4 s are near-silent, the owner's cut keeps 0.4 s of them) carries broadband
+  bursts of 0.5 s at −12 dB RMS, 2–12 kHz flat (72.2–72.7 s, 74.5–75.2 s) that the ears' capture does NOT have at the same
+  moments of the song — so not the track. The loop watch read the microphone at −59…−61 dBFS over those seconds (the
+  room), the mix's voice meter −83…−89 at the snapshots either side of them: a half-second burst between two readings two
+  seconds apart. The shape (the chain's presence boost at 3.4 kHz on hiss, the HPF under it) and the gate's own rules say
+  what they were: the microphone's floor through an OPEN gate — the gate's loud rule measures against the voice's recent
+  level (`singRef`), which falls 2 dB/s between phrases to −45; on this microphone (the voice at −30 dBFS raw, the room at
+  −60) a breath or a whisper 13 dB over the room passed it after seven seconds of intro, and the chain's +18.5 dB (the
+  owner's +2.5 / +8.5 and the compressor's makeup) with the review's +12 dB vocal balance made it −12 dB RMS of "static".
+  The gate's bright rule was one hop from the same.
+- The levels reset of 06:29 had NOT held: the sound settings at 13:33 carried monitorDb 12 (the clamp), backingGain +6,
+  inGain 2.5 / outGain 8.5 from before — `pullSettings` had brought an older copy back from the Config folder within two
+  seconds of the reset (the reset was keyed by a device-local mark; the Drive copy had no mark and a newer `updatedAt`).
+  The app settings came the same way (`output: speakers`, trackDb / vocalDb 12 / 12 from an 11:43 session on another
+  device or profile): the take started with Hear myself OFF for its first 17 s, until the chip was tapped.
+- The saved show's picture ran at ten frames a second (every third frame of the 30 fps file new): the show's timer starved on
+  the owner's Mac. The own cut-out's delay was a ring of eight TICKS (250 ms at 30 a second) — at ten a second, 800 ms:
+  the picture 0.8 s behind the voice, plus the camera's own path. The owner's "1–2 seconds".
+- The loop look read `self` 0.3–0.58 at 8–13 ms on the owner's held notes (the voice's own period: lag = k·period − the
+  chain's hold); never a verdict (`roars 0`) — but the "sung" rule (the lag staying while the pitch moves) could have: a
+  period's comb has a tooth every 3–10 ms, closer than any agreement window.
+- The count-in heard nothing back (headphones); two xruns (5 ms); the trim started at −3 (the old build's last write).
+
+**Done**:
+- `levelsV6` is a mark IN the audio settings (`AudioPluginSettings.levelsV6`): any copy without it — local, or pulled
+  from the Config folder — gets the reset when it is read, and comes out stamped now (the newer copy on every device).
+- The gate (`worklets/gate.js`): outside a phrase the loud and bright rules also want the hop `OUT_OF_PHRASE_OVER_ROOM_DB`
+  (16 dB) over the floor — a breath on a quiet microphone stays the room, the "s" that starts the next word (24 dB over)
+  comes through. The gate reports `openedBy` (voiced / loud / bright / transient counts); the log's snapshot carries it.
+- `engine.inputQuiet` + `QuietMicNotice`: the trim at the reach's top for 8 s of singing → "Your microphone is quiet: the
+  app is lifting it +N dB, as far as it goes, and its hiss comes up with it — sing closer, or turn its gain up".
+- The show's own cut-out delay in TIME (`pickDelayedFrame`, `DelayedCanvas` stamped frames): the frame drawn a lag ago,
+  whatever the timer's rate.
+- The review: the timeline's styles apply wherever it is drawn (`.timeline`, not `.controls .timeline`) — the bar is there;
+  ← / → five seconds (Shift: thirty), Space plays / pauses, the wheel over the bar five seconds a notch; "Vocal alignment"
+  on one line (`flex: 1 1 14em; min-width: 12em`, nowrap). `.row > *` keeps its width and wraps as a whole (`flex-shrink:
+  0; max-width: 100%`) — the one-word-under-the-other wrapping everywhere; the phone stage's status row keeps shrinking.
+- The loop verdict: the sung rule gone; clean or saturated only; saturated reads the raw peak too (the leveller pulls the
+  trim on a roar); nothing under the device's round trip (`outputLatencyMs + inputLatencyMs`) counts.
+- The log's snapshot: `mixPeak` (the track's and the voice's loudest 43 ms over the two seconds, read ten times a second).
+
+**Measured**: `loopWatchWorklet.test.ts` 13 (the owner's own readings never a loop; the loop at 45 ms found clean; the roar
+with the trim pulled down found by the raw peak); `showDelay.test.ts` 5; the audio lab §0e (a quiet microphone: a breath
+8.5 s into a break 32 dB down — 1 dB down before, the chain lifting it to −29 dBFS); the studio e2e: the sound settings
+without the mark reset and stamped (§5d), the review's bar / keys / wheel / label (§3), the quiet-microphone chip (§9).
+**Not verifiable here**: the owner's room and microphone — the next log's `opened` counts and `mixPeak` say whether the
+intro is clean now, and the next saved file whether the picture meets the voice.

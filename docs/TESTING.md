@@ -341,6 +341,14 @@ file (frame by frame, through the Performances player):
 - **Cancel**: before Start the stage has Cancel (back to the track list) and Home; during a take (16 Dec) a plain
   Cancel beside Finish — from the count-in on, while paused too — and Home both stop the song and the recorder, throw
   the take away (no review) and leave the stage: Cancel for the track list, Home for Home; one confirm each.
+- **The review's bar, keys and wheel** (section 3, 16 Dec 13:33): the timeline's bar is drawn (8 px high, the full
+  width) with the position and the length on one line beside it, "Vocal alignment +0 ms" on one line; → moves the
+  paused take five seconds on, Shift+← thirty back (held at the start), a wheel notch over the bar five seconds, Space
+  plays (Pause offered) and pauses again.
+- **The sound settings without the mark** (section 5d, 16 Dec 13:33): a copy with every level at its limit and no
+  `levelsV6` (as the owner's Drive copy had them) is reset as it is read — the voice in the ears 0 dB, the track 85 %,
+  the chain's in / out 0 / 0, Hear myself kept — and stamped now, so an older Config-folder copy never brings the
+  levels back.
 - **Speakers or headphones** (section 5d, 16 Dec; 06:29): with the choice on speakers the microphone is captured
   WITHOUT echo cancellation (off by default since the logs showed it muting the voice) and Hear myself is off and out of
   reach though the setting is on; the Sound sheet's "Echo cancellation" ticked → captured with it (the setting on, the
@@ -358,7 +366,8 @@ file (frame by frame, through the Performances player):
 - **A quiet microphone** (section 9, 16 Dec — the owner's iPhone with a wired headset): a third browser whose fake
   microphone sings at −41 dBFS; the leveller's trim climbs from 0 to +18 dB and more within the first lines, the mix
   bus's voice sits at −16…−6 dBFS RMS all the same, the trim is remembered for the microphone (`sv.audio.trim`) and the
-  next opening of it starts at the remembered figure. WebKit's capture ring (`inputBacklogMs`, `resyncInput`) is inert
+  next opening of it starts at the remembered figure; 16 Dec 13:33: once the trim has sat at its top (+24) through eight
+  seconds of singing the stage says the microphone is quiet (`[data-quiet-mic]`: lifting it +24 dB, as far as it goes). WebKit's capture ring (`inputBacklogMs`, `resyncInput`) is inert
   on Chromium: backlog 0, no re-sync, the take's record 0 — the WebKit behaviour itself cannot be tested here. The
   session log (`lib/debugLog.ts`): written to the device's Debug store at the end of the cancelled take, named
   `trial_<build>_<date>_<time>`, with the take's start, the latency record, the engine's snapshots, the loop watch's

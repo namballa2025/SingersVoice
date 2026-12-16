@@ -95,41 +95,71 @@ export function pickShowMime(): string {
 
 export const showSupported = (): boolean => pickShowMime() !== '' && canvasTracks();
 
-/** A cut-out held back by a few frames: this device's singer as the others see them, in step with their vocal. */
+/**
+ * Which held frame to show now (the picture's delay, `DelayedCanvas`): the newest frame drawn at or before `now − lagMs`,
+ * or the oldest held when none is that old yet (the first moments). Time-based (16 Dec 13:33): the ring used to be
+ * counted in TICKS of the show's timer — eight ticks for 250 ms at 30 a second — and on a straining computer the timer
+ * ran at ten a second (the owner's Mac: the saved show's frames came every third frame), so the picture sat 800 ms
+ * behind the voice, "the video 1–2 seconds behind". `stamps` are the held frames' draw times, oldest first.
+ */
+export function pickDelayedFrame(stamps: readonly number[], now: number, lagMs: number): number {
+  if (!stamps.length) return -1;
+  const wanted = now - lagMs;
+  let pick = -1;
+  for (let i = 0; i < stamps.length; i++) if (stamps[i]! <= wanted) pick = i;
+  return pick < 0 ? 0 : pick;
+}
+
+/** How many frames the ring holds: the lag's worth at the rate, and one more (a frame is written before one is read). */
+export const delayedRingSize = (lagMs: number, fps: number): number => Math.max(2, Math.round((lagMs / 1000) * fps) + 1);
+
+/** A cut-out held back by the lag in TIME: this device's singer as the others see them, in step with their vocal. */
 class DelayedCanvas {
   readonly out = document.createElement('canvas');
-  private ring: HTMLCanvasElement[] = [];
+  private ring: { canvas: HTMLCanvasElement; at: number }[] = [];
   private head = 0;
 
   constructor(
     private readonly src: HTMLCanvasElement,
-    /** How many frames back; a change takes effect on the next tick (the ring is remade). */
-    public frames: number,
+    /** The lag (ms) and the rate the ring is sized for; a change takes effect on the next tick (the ring is remade). */
+    public lagMs: number,
+    public fps: number,
   ) {}
 
-  tick(): void {
+  tick(now = performance.now()): void {
     const w = this.src.width;
     const h = this.src.height;
     if (!w || !h) return;
-    if (this.ring.length !== this.frames + 1 || this.ring[0]!.width !== w || this.ring[0]!.height !== h) {
-      this.ring = Array.from({ length: this.frames + 1 }, () => {
+    const size = delayedRingSize(this.lagMs, this.fps);
+    if (this.ring.length !== size || this.ring[0]!.canvas.width !== w || this.ring[0]!.canvas.height !== h) {
+      this.ring = Array.from({ length: size }, () => {
         const c = document.createElement('canvas');
         c.width = w;
         c.height = h;
-        return c;
+        return { canvas: c, at: -Infinity };
       });
       this.out.width = w;
       this.out.height = h;
       this.head = 0;
     }
+    // The newest frame into the oldest slot…
     const slot = this.ring[this.head]!;
-    const sc = slot.getContext('2d')!;
+    const sc = slot.canvas.getContext('2d')!;
     sc.clearRect(0, 0, w, h);
     sc.drawImage(this.src, 0, 0);
-    this.head = (this.head + 1) % this.ring.length; // now the oldest frame
+    slot.at = now;
+    this.head = (this.head + 1) % this.ring.length;
+    // …and out goes the newest frame that is a lag old (the slots in draw order from the oldest: head first).
+    const order = this.ring.map((_, i) => this.ring[(this.head + i) % this.ring.length]!).filter((s) => s.at !== -Infinity);
+    const pick = pickDelayedFrame(
+      order.map((s) => s.at),
+      now,
+      this.lagMs,
+    );
+    if (pick < 0) return;
     const oc = this.out.getContext('2d')!;
     oc.clearRect(0, 0, w, h);
-    oc.drawImage(this.ring[this.head]!, 0, 0);
+    oc.drawImage(order[pick]!.canvas, 0, 0);
   }
 }
 
@@ -209,8 +239,7 @@ export class ShowRecorder {
     const v = Math.max(VOCAL_LAG_MS, Math.round(ms));
     if (v === this.lag || this.recording) return;
     this.lag = v;
-    const frames = Math.max(1, Math.round((v / 1000) * this.fps));
-    for (const d of this.delayed.values()) d.frames = frames;
+    for (const d of this.delayed.values()) d.lagMs = v;
     if (this.audio && this.engine) {
       const lagS = v / 1000;
       this.audio.localVocal.delayTime.value = lagS;
@@ -278,12 +307,11 @@ export class ShowRecorder {
   setPerformers(list: StagePerformer[]): void {
     const ids = new Set(list.map((p) => p.id));
     for (const id of [...this.delayed.keys()]) if (!ids.has(id)) this.delayed.delete(id);
-    const frames = Math.max(1, Math.round((this.lagMs / 1000) * this.fps));
     this.performers = list.map((p) => {
       if (!p.isMe || p.source.kind !== 'person') return { ...p, mirror: false };
       let d = this.delayed.get(p.id);
       if (!d) {
-        d = new DelayedCanvas(p.source.canvas, frames);
+        d = new DelayedCanvas(p.source.canvas, this.lagMs, this.fps);
         this.delayed.set(p.id, d);
       }
       const src = p.source;

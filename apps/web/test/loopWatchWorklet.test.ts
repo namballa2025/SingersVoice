@@ -267,13 +267,13 @@ describe("'sv-loop-watch' worklet", () => {
     expect(hitsInARow(reports).confirmed).toBe(0);
   });
 
-  /** The engine's verdict (audio/loopVerdict.ts) over the reports, each read with the gate's word on that second and the pitch. */
-  function selfVerdict(reports: Report[], voicedFrac: number | ((i: number) => number), hz: number | ((i: number) => number)): { loops: number; lags: number[] } {
+  /** The engine's verdict (audio/loopVerdict.ts) over the reports, each read with the gate's word on that second, the raw peak and the device's shortest loop. */
+  function selfVerdict(reports: Report[], voicedFrac: number | ((i: number) => number), rawPeakDb = -20, minLagMs = 16): { loops: number; lags: number[] } {
     let state = SELF_EMPTY;
     let loops = 0;
     const lags: number[] = [];
     reports.forEach((r, i) => {
-      const v = judgeSelf(state, { self: r.self, selfLagMs: r.selfLagMs, selfDb: r.selfDb, micDb: r.micDb, voicedFrac: typeof voicedFrac === 'number' ? voicedFrac : voicedFrac(i), hz: typeof hz === 'number' ? hz : hz(i) });
+      const v = judgeSelf(state, { self: r.self, selfLagMs: r.selfLagMs, selfDb: r.selfDb, micDb: r.micDb, voicedFrac: typeof voicedFrac === 'number' ? voicedFrac : voicedFrac(i), rawPeakDb, minLagMs });
       state = v.state;
       if (v.loop) {
         loops++;
@@ -283,17 +283,23 @@ describe("'sv-loop-watch' worklet", () => {
     return { loops, lags };
   }
 
-  it("Hear myself on headphones, a held note: the monitor is the voice itself 6 ms later — the loop look may read the note's own period, and the verdict says nothing (one pitch, the voice heard throughout)", () => {
+  it("Hear myself on headphones, a held note: the monitor is the voice itself 6 ms later — the loop look may read the note's own period, and the verdict says nothing (the voice heard throughout)", () => {
     const n = sec(6);
     const v = brightVoice(n, -20);
     const w = loadWatch();
     const reports = w.run(music(n, -20), add(v, hiss(n, -50)), monitorOf(v));
     expect(reports.length).toBeGreaterThanOrEqual(4);
     for (const r of reports) expect(r.selfDb).toBeGreaterThan(-70); // the monitor's brightness is there to be read
-    expect(selfVerdict(reports, 1, 180).loops).toBe(0);
+    expect(selfVerdict(reports, 1).loops).toBe(0);
   });
 
-  it('the loop: the monitor back in the microphone 45 ms later, 6 dB down, under the voice — found at 45 ms; the verdict comes clean between phrases, or over a change of pitch while singing', () => {
+  it("the owner's own readings (16 Dec 13:33 — strong at 8–13 ms on held notes, the device's shortest loop 16 ms): never a loop, clean or not", () => {
+    const reports: Report[] = [0.579, 0.31, 0.363, 0.417, 0.573, 0.536].map((self, i) => ({ type: 'loop' as const, corr: 0.04, lagMs: 100, hf: 0.05, hfDb: -30, refDb: -10, micDb: -22, self, selfLagMs: [11, 9, 9, 11, 9, 8][i]!, selfDb: -20 }));
+    expect(selfVerdict(reports, 1, -20, 16).loops).toBe(0);
+    expect(selfVerdict(reports, 0, -20, 16).loops).toBe(0); // (even read clean: under the round trip it is the voice's own period)
+  });
+
+  it('the loop: the monitor back in the microphone 45 ms later, 6 dB down, under the voice — found at 45 ms; the verdict comes clean between phrases, never on singing alone', () => {
     const n = sec(6);
     const v = brightVoice(n, -20);
     const mon = monitorOf(v);
@@ -303,14 +309,11 @@ describe("'sv-loop-watch' worklet", () => {
     expect(strong.length).toBeGreaterThanOrEqual(2);
     for (const r of strong) expect(Math.abs(r.selfLagMs - 45)).toBeLessThanOrEqual(6);
     // (the gate heard no voice on two of those seconds — a rest, a breath: clean)
-    const clean = selfVerdict(reports, (i) => (i < 2 ? 0.1 : 1), 180);
+    const clean = selfVerdict(reports, (i) => (i < 2 ? 0.1 : 1));
     expect(clean.loops).toBeGreaterThanOrEqual(1);
     expect(Math.abs(clean.lags[0]! - 45)).toBeLessThanOrEqual(6);
-    // (singing throughout, the pitch moving from note to note: the lag stays)
-    const sung = selfVerdict(reports, 1, (i) => [180, 220, 196, 247, 180, 262][i % 6]!);
-    expect(sung.loops).toBeGreaterThanOrEqual(1);
-    // (singing one held note throughout: nothing said — it could be the note)
-    expect(selfVerdict(reports, 1, 180).loops).toBe(0);
+    // (singing throughout: nothing said — it could be the note; the roar path wants the microphone pinned)
+    expect(selfVerdict(reports, 1).loops).toBe(0);
   });
 
   it('a saturated roar: the microphone is the monitor back, clipped, the voice buried — found at its lag; the verdict says so even voiced on one pitch (the microphone pinned near full scale, the match near one)', () => {
@@ -323,8 +326,12 @@ describe("'sv-loop-watch' worklet", () => {
     expect(strong.length).toBeGreaterThanOrEqual(2);
     for (const r of strong) expect(Math.abs(r.selfLagMs - 60)).toBeLessThanOrEqual(6);
     for (const r of strong) expect(r.micDb).toBeGreaterThan(-9);
-    expect(selfVerdict(reports, 0.2, 0).loops).toBeGreaterThanOrEqual(1);
-    expect(selfVerdict(reports, 1, 180).loops).toBeGreaterThanOrEqual(1);
+    expect(selfVerdict(reports, 0.2).loops).toBeGreaterThanOrEqual(1);
+    expect(selfVerdict(reports, 1).loops).toBeGreaterThanOrEqual(1);
+    // (the leveller has pulled its trim down on the roar — the microphone's band under −9 — but the raw peak is pinned: still a roar)
+    const trimmed = reports.map((r) => ({ ...r, micDb: r.micDb - 12 }));
+    expect(selfVerdict(trimmed, 1, -1).loops).toBeGreaterThanOrEqual(1);
+    expect(selfVerdict(trimmed, 1, -20).loops).toBe(0);
   });
 
   it('a loud held note on headphones (−12 dBFS RMS, a shout) is no roar: the microphone is not pinned, the verdict says nothing', () => {
@@ -333,7 +340,7 @@ describe("'sv-loop-watch' worklet", () => {
     const w = loadWatch();
     const reports = w.run(music(n, -20), add(v, hiss(n, -50)), monitorOf(v));
     for (const r of reports) expect(r.micDb).toBeLessThan(-9);
-    expect(selfVerdict(reports, 1, 180).loops).toBe(0);
+    expect(selfVerdict(reports, 1, -6).loops).toBe(0);
   });
 
   it('the track silent (nothing playing yet): nothing is read — 0 at no lag, the reference at −120 dB', () => {

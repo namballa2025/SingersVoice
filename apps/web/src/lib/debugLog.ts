@@ -194,9 +194,21 @@ export function watch(engine: AudioEngine, extra?: () => Record<string, unknown>
     watchSignal('fallback', engine.voiceFallback),
     watchSignal('instrument', engine.instrumentInfo),
   ];
+  // The mix's loudest moment between snapshots (16 Dec 13:33): a half-second burst between two readings two seconds apart
+  // was invisible — the track and this singer's voice read ten times a second, the loudest kept for the snapshot.
+  let peak = { track: -100, me: -100 };
+  const peakTimer = setInterval(() => {
+    if (!extra || !engine.micOpen.peek()) return;
+    const m = extra().mix as { track?: number; vocals?: { me?: number } } | null | undefined;
+    if (!m) return;
+    peak = { track: Math.max(peak.track, m.track ?? -100), me: Math.max(peak.me, m.vocals?.me ?? -100) };
+  }, 100);
+  unwatch.push(() => clearInterval(peakTimer));
   const snap = () => {
     if (!engine.micOpen.peek()) return;
     const g = engine.chain?.gate;
+    const mixPeak = { track: Math.round(peak.track), me: Math.round(peak.me) };
+    peak = { track: -100, me: -100 };
     log('snap', {
       t: Math.round(engine.ctx.currentTime * 10) / 10,
       state: engine.ctx.state,
@@ -204,10 +216,11 @@ export function watch(engine: AudioEngine, extra?: () => Record<string, unknown>
       monitor: Math.round(engine.monitor.gain.value * 100) / 100,
       ears: engine.monitorOutDb === null ? null : Math.round(engine.monitorOutDb * 10) / 10,
       backlog: engine.inputBacklogMs,
-      gate: g ? { floor: g.floorDb, gain: g.gainDb, voiced: g.voiced, singRef: g.singRef, noise: g.noiseDb, ns: g.nsDb, steady: g.steady, band: Math.round(g.bandRatio * 1000) / 1000 } : null,
+      gate: g ? { floor: g.floorDb, gain: g.gainDb, voiced: g.voiced, singRef: g.singRef, noise: g.noiseDb, ns: g.nsDb, steady: g.steady, band: Math.round(g.bandRatio * 1000) / 1000, opened: g.openedBy } : null,
       rec: engine.recorder ? { recording: engine.recorder.recording, gaps: engine.recorder.discontinuities.peek().length } : null,
       player: engine.player ? { playing: engine.player.playing, posMs: Math.round(engine.player.positionMs()) } : null,
       ...(extra ? extra() : {}),
+      ...(extra ? { mixPeak } : {}),
     });
   };
   watchTimer = setInterval(snap, SNAPSHOT_MS);

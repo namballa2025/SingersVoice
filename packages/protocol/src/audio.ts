@@ -330,6 +330,12 @@ export interface AudioPluginSettings {
   monitorDb: number;
   tempo: number; // 0.5..1.5
   keyShift: number; // -6..6 semitones
+  /**
+   * 16 Dec (late): the levels were put back to their defaults once — the ears' track and voice, the chain's input and output
+   * gains. A copy without the mark (an older one on another device, in the Config folder) gets the reset when it is read,
+   * wherever it comes from: the owner's first reset was undone within two seconds by an older copy pulled from Drive.
+   */
+  levelsV6?: boolean;
 }
 
 /** A new singer starts on Studio: the finished-vocal chain, nothing to set up. */
@@ -342,6 +348,9 @@ export const AUDIO_SETTINGS_DEFAULTS: AudioPluginSettings = {
   monitor: false,
   backingGain: 0.85,
   monitorDb: 0,
+  // (false in the defaults, on purpose: a stored copy is read over them, and a copy without the mark must stay without it
+  // until the reset has been applied — the defaults' levels are the reset's, so a fresh start is "reset" with nothing moved)
+  levelsV6: false,
   tempo: 1,
   keyShift: 0,
 };

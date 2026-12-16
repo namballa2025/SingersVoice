@@ -45,7 +45,7 @@ import { appSettings, audioSettings, updateApp, updateAudio } from '../../state/
 import { Camera } from '../../video/camera.ts';
 import { openMicWithCamera, restartCamera, releaseMicAfterSong } from '../../video/capture.ts';
 import { filmSound, type MeetRecorder } from '../../video/meetRecorder.ts';
-import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice, SilentMicNotice } from '../../components/MicStatus.tsx';
+import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice, SilentMicNotice, QuietMicNotice } from '../../components/MicStatus.tsx';
 import { SaveStatus } from '../../components/SaveStatus.tsx';
 import { NoticeCenter } from '../../components/NoticeCenter.tsx';
 import { useStageNotices } from './stageNotices.ts';
@@ -1312,6 +1312,7 @@ function LiveStage(props: {
           <PhoneMicNotice engine={engine} onPicked={() => void reopenMic(engine, camera)} onOpenSound={() => setFxOpen(true)} />
           <NoisyMicNotice engine={engine} />
           <SilentMicNotice engine={engine} />
+          <QuietMicNotice engine={engine} />
           <NoticeCenter open="below" />
           <SaveStatus compact />
         </section>

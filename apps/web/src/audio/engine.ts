@@ -97,6 +97,13 @@ export const LOOP_HF_CORR = 0.12;
 export const LOOP_LAG_AGREE_MS = 10;
 export const LOOP_HITS = 3;
 export const LOOP_HITS_UNCONFIRMED = 8;
+/**
+ * A quiet microphone (16 Dec 13:33): the trim at the reach's top for this many readings (10 a second) while the gate hears a
+ * voice — the singing is lifted by all the leveller has, and the microphone's own hiss with it (the owner's QuadCast: the
+ * voice at −30 dBFS raw, the room at −60; the trim at +12 for the whole take). Said on the stage (`inputQuiet`): closer, or
+ * the microphone's own gain up, is what helps; the app has no more to give.
+ */
+const MIC_QUIET_READINGS = 80;
 /** A microphone gone silent: the raw peak under this (−80 dBFS) for this many readings (10 a second) after it had sound in it (`inputSilent`). */
 export const MIC_SILENT_PEAK = 0.0001;
 export const MIC_SILENT_READINGS = 30;
@@ -373,11 +380,12 @@ export class AudioEngine {
         const r = { corr: m.corr, lagMs: m.lagMs, hf: m.hf ?? 0, hfDb: m.hfDb ?? -120, refDb: m.refDb ?? -120, micDb: m.micDb ?? -120, self: m.self ?? 0, selfLagMs: m.selfLagMs ?? 0, selfDb: m.selfDb ?? -120 };
         this.loopReport.value = r;
         // The loop itself (16 Dec, later; audio/loopVerdict.ts): the voice monitor found in the microphone at one lag —
-        // the voice out of the speakers back in — read clean (no voice to match itself) or over a change of pitch (a
-        // period's comb moves, a room's lag does not). Always believed (a loop is a loop, whatever was tapped): the
-        // speakers heard, Hear myself off (lib/listening.ts), and the loop cannot stand without it.
+        // the voice out of the speakers back in — read clean (no voice there to match itself) or saturated (a roar), never
+        // under the device's own round trip. Always believed (a loop is a loop, whatever was tapped): the speakers heard,
+        // Hear myself off (lib/listening.ts), and the loop cannot stand without it.
         const voicedFrac = this.voicedRing.length ? this.voicedRing.reduce((a, b) => a + b, 0) / this.voicedRing.length : 0;
-        const verdict = judgeSelf(this.selfState, { self: r.self, selfLagMs: r.selfLagMs, selfDb: r.selfDb, micDb: r.micDb, voicedFrac, hz: this.pitch.value?.hz ?? 0 });
+        const rawPeak = this.levelPeaks.length ? Math.max(...this.levelPeaks) : 0;
+        const verdict = judgeSelf(this.selfState, { self: r.self, selfLagMs: r.selfLagMs, selfDb: r.selfDb, micDb: r.micDb, voicedFrac, rawPeakDb: 20 * Math.log10(rawPeak + 1e-9), minLagMs: this.outputLatencyMs + this.inputLatencyMs });
         this.selfState = verdict.state;
         if (verdict.loop) {
           this.roars.value++;
@@ -830,6 +838,8 @@ export class AudioEngine {
     this.inputSince = null;
     this.inputBacklog.value = 0;
     this.inputSilent.value = false;
+    this.inputQuiet.value = false;
+    this.quietFor = 0;
     this.silentFor = 0;
     this.heardSound = false;
     this.trim.disconnect();
@@ -969,6 +979,7 @@ export class AudioEngine {
           low = 0;
         }
       } else low = 0;
+      this.watchQuiet(db >= (phone ? LEVEL_MAX_DB_PHONE : LEVEL_MAX_DB) && now - voicedAt < 2000);
       if (next !== db) {
         const climbed = next > db;
         db = next;
@@ -1025,6 +1036,19 @@ export class AudioEngine {
   readonly inputSilent = signal(false);
   private silentFor = 0;
   private heardSound = false;
+  /** The microphone is quiet (MIC_QUIET_READINGS): the trim at its top while a voice is heard — said on the stage; dropped once the trim comes down. */
+  readonly inputQuiet = signal(false);
+  private quietFor = 0;
+  private watchQuiet(atTopWhileSinging: boolean): void {
+    if (!atTopWhileSinging) {
+      if (this.inputTrimDb.peek() < (this.levelReach.peek() === 'phone' ? LEVEL_MAX_DB_PHONE : LEVEL_MAX_DB) - 2) {
+        this.quietFor = 0;
+        if (this.inputQuiet.value) this.inputQuiet.value = false;
+      }
+      return;
+    }
+    if (++this.quietFor >= MIC_QUIET_READINGS && !this.inputQuiet.value) this.inputQuiet.value = true;
+  }
   private watchSilence(rawPeak: number): void {
     if (rawPeak > MIC_SILENT_PEAK) {
       this.heardSound = true;

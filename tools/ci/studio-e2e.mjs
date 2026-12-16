@@ -455,6 +455,54 @@ try {
   await wait(300);
   const sought = await posAt();
   check(Math.abs(sought - 20000) < 300, `the bar moves the paused take to any point (${(sought / 1000).toFixed(1)} s)`);
+  // The bar is there to see and to take hold of (16 Dec 13:33: the review's timeline had no bar — its styles were the stage's
+  // alone — and its two times stood one over the other); the keys and the wheel move the take too.
+  const bar = await page.evaluate(() => {
+    const track = document.querySelector('[data-review-timeline] .timeline .track');
+    const times = [...document.querySelectorAll('[data-review-timeline] .timeline > span')].map((s) => s.getBoundingClientRect());
+    const tr = track?.getBoundingClientRect();
+    const label = document.querySelector('[data-review-align]')?.previousElementSibling;
+    const lr = label?.getBoundingClientRect();
+    const line = label ? parseFloat(getComputedStyle(label).lineHeight) || 20 : 20;
+    return { height: tr?.height ?? 0, width: tr?.width ?? 0, sameLine: times.length === 2 && Math.abs(times[0].top - times[1].top) < 4, labelLines: lr ? Math.round(lr.height / line) : 0, labelText: label?.textContent ?? '' };
+  });
+  check(bar.height >= 6 && bar.width >= 200 && bar.sameLine, `the review's bar is drawn (${bar.height} px high, ${Math.round(bar.width)} px wide) with the position and the length on one line beside it`);
+  check(bar.labelLines === 1 && /^Vocal alignment/.test(bar.labelText), `"${bar.labelText}" stands on one line (${bar.labelLines}; it broke one word under the other before 16 Dec 13:33)`);
+  await page.locator('[data-review] h2').click(); // the focus on nothing in particular
+  await page.keyboard.press('ArrowRight');
+  await wait(300);
+  const keyed = await posAt();
+  check(Math.abs(keyed - 25000) < 400, `→ moves the paused take five seconds on (${(keyed / 1000).toFixed(1)} s)`);
+  await page.keyboard.press('Shift+ArrowLeft');
+  await wait(300);
+  const keyedBack = await posAt();
+  check(Math.abs(keyedBack - 0) < 400, `Shift+← thirty seconds back, held at the start (${(keyedBack / 1000).toFixed(1)} s)`);
+  await page.evaluate(() => {
+    const r = document.querySelector('[data-review-timeline] input[type=range]');
+    r.value = String(20000);
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+    r.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await wait(200);
+  const trackBox = await page.locator('[data-review-timeline] .timeline .track').boundingBox();
+  await page.mouse.move(trackBox.x + trackBox.width / 2, trackBox.y + trackBox.height / 2);
+  await page.mouse.wheel(0, 120);
+  await wait(300);
+  const wheeled = await posAt();
+  check(Math.abs(wheeled - 25000) < 400, `a wheel notch over the bar moves it five seconds (${(wheeled / 1000).toFixed(1)} s)`);
+  await page.keyboard.press('Space');
+  await wait(600);
+  check(/Pause/.test(await review.locator('[data-review-play]').innerText()), 'Space plays the take (Pause is offered)…');
+  await page.keyboard.press('Space');
+  await wait(400);
+  check(/Play mix/.test(await review.locator('[data-review-play]').innerText()), '…and Space again pauses it');
+  await page.evaluate(() => {
+    const r = document.querySelector('[data-review-timeline] input[type=range]');
+    r.value = String(20000);
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+    r.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await wait(300);
   await review.locator('[data-review-play]').click(); // on from there
   await wait(1500);
   const resumed = await posAt();
@@ -633,11 +681,18 @@ try {
       const { output: _o, mixV5: _m, ...rest } = JSON.parse(localStorage.getItem('sv.settings.app') || '{}');
       localStorage.setItem('sv.settings.app', JSON.stringify({ ...rest, countIn: false, echoCancellation: true, trackDb: 21, vocalDb: 16.5 }));
     });
-    await page.evaluate(() => localStorage.setItem('sv.settings.audio', JSON.stringify({ ...JSON.parse(localStorage.getItem('sv.settings.audio') || '{}'), monitor: true })));
+    // …and the sound settings as the owner's Drive copy had them on 16 Dec 13:33 — every level at its limit, no mark (`levelsV6`):
+    // a copy from anywhere without the mark gets the reset when it is read, and comes out stamped now (the newer one from here).
+    await page.evaluate(() => {
+      const { levelsV6: _l, ...rest } = JSON.parse(localStorage.getItem('sv.settings.audio') || '{}');
+      localStorage.setItem('sv.settings.audio', JSON.stringify({ ...rest, monitor: true, monitorDb: 19.5, backingGain: 1.995, params: { ...(rest.params || {}), inGain: 2.5, outGain: 8.5 }, updatedAt: '2026-12-16T09:07:21.403Z' }));
+    });
     await page.goto(url(`/studio/sing/${trackId}`), { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 60000 });
     const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem('sv.settings.app') || '{}'));
     check(migrated.output === 'speakers' && migrated.mixV5 === true && migrated.trackDb === 0 && migrated.vocalDb === 0 && !('echoCancellation' in migrated), `an older save migrated: "I'm on speakers" → listening on ${migrated.output}; the +21 / +16.5 dB balance back to ${migrated.trackDb} / ${migrated.vocalDb} once (mixV5 ${migrated.mixV5})`);
+    const levels = await page.evaluate(() => JSON.parse(localStorage.getItem('sv.settings.audio') || '{}'));
+    check(levels.levelsV6 === true && levels.monitorDb === 0 && Math.abs(levels.backingGain - 0.85) < 0.01 && levels.params?.inGain === 0 && levels.params?.outGain === 0 && levels.monitor === true && levels.updatedAt > '2026-12-16T09:07:21.403Z', `the sound settings without the mark: every level back to its default once (voice in the ears ${levels.monitorDb} dB, track ${levels.backingGain}, chain in / out ${levels.params?.inGain} / ${levels.params?.outGain}; Hear myself kept ${levels.monitor}), the copy stamped now (${levels.updatedAt}) so an older Drive copy never brings the levels back (levelsV6 ${levels.levelsV6})`);
     await page.getByRole('button', { name: 'Start singing' }).click();
     await page.locator('button', { hasText: 'Finish' }).waitFor({ timeout: 30000 });
     await wait(2500);
@@ -1078,6 +1133,9 @@ try {
     check(loudest >= -16 && loudest <= -6, `…and the mix bus holds that voice at ${loudest.toFixed(1)} dBFS RMS when sung (−16…−6: at its level all the same, the trim at +${trimNow})`);
     const rememberedTrim = JSON.parse((await pq.evaluate(() => localStorage.getItem('sv.audio.trim'))) || 'null');
     check(rememberedTrim !== null && rememberedTrim.db >= 18 && typeof rememberedTrim.input === 'string', `…the trim remembered for the microphone: ${JSON.stringify(rememberedTrim)}`);
+    // The trim at its top (+24) through eight seconds of singing: the stage says the microphone is quiet (16 Dec 13:33) — what helps is at the microphone.
+    const quietChip = await until(async () => pq.evaluate(() => ({ chip: document.querySelector('[data-quiet-mic]')?.textContent ?? null, quiet: window.__svEngine.inputQuiet.value, trim: window.__svEngine.inputTrimDb.value })).then((r) => (r.quiet ? r : null)), 16000);
+    check(quietChip !== null && quietChip.chip !== null && /lifting it \+24 dB/.test(quietChip.chip), `…and the stage says the microphone is quiet once the trim has sat at its top through eight seconds of singing: "${quietChip?.chip?.slice(0, 80)}…" (trim +${quietChip?.trim})`);
     await pq.locator('[data-cancel-take]').click();
     await pq.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
     // The next take on the same microphone starts at the remembered trim, before any climb: the trim read the moment

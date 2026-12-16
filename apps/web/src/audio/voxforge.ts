@@ -53,6 +53,8 @@ export interface VoxForgeChain {
     steady: boolean;
     steadyTones: number;
     delayFrames: number;
+    /** 16 Dec (13:33): how many times a shut gate opened, by the rule that opened it (the session log: what let the room in). */
+    openedBy: { voiced: number; loud: number; bright: number; transient: number };
   };
   /**
    * The chain fitted to a narrowband microphone (10 Dec: a Bluetooth headset in hands-free mode — nothing over 7 kHz, a
@@ -159,7 +161,7 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
   let gateNode: AudioWorkletNode | null = null;
   let howlNode: AudioWorkletNode | null = null;
   let pitchDelayMs = 0;
-  const gate: VoxForgeChain['gate'] = { floorDb: -90, gainDb: 0, voiced: false, singRef: -30, heardVoice: false, bandRatio: -1, bandHops: 0, noiseDb: -120, nsDb: 0, steady: false, steadyTones: 0, delayFrames: GATE_DELAY_FRAMES };
+  const gate: VoxForgeChain['gate'] = { floorDb: -90, gainDb: 0, voiced: false, singRef: -30, heardVoice: false, bandRatio: -1, bandHops: 0, noiseDb: -120, nsDb: 0, steady: false, steadyTones: 0, delayFrames: GATE_DELAY_FRAMES, openedBy: { voiced: 0, loud: 0, bright: 0, transient: 0 } };
   const howl: VoxForgeChain['howl'] = { notches: [], found: 0 };
   if (workletAvailable) {
     try {
@@ -187,7 +189,7 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     try {
       gateNode = new AudioWorkletNode(ctx, 'sv-gate', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
       gateNode.port.onmessage = (e: MessageEvent) => {
-        const m = e.data as { type?: string; floorDb?: number; gainDb?: number; voiced?: boolean; singRef?: number; heardVoice?: boolean; bandRatio?: number; bandHops?: number; noiseDb?: number; nsDb?: number; steady?: boolean; steadyTones?: number; delayFrames?: number };
+        const m = e.data as { type?: string; floorDb?: number; gainDb?: number; voiced?: boolean; singRef?: number; heardVoice?: boolean; bandRatio?: number; bandHops?: number; noiseDb?: number; nsDb?: number; steady?: boolean; steadyTones?: number; delayFrames?: number; openedBy?: VoxForgeChain['gate']['openedBy'] };
         if (m.type === 'gate') {
           gate.floorDb = m.floorDb ?? gate.floorDb;
           gate.gainDb = m.gainDb ?? gate.gainDb;
@@ -201,6 +203,7 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
           gate.steady = m.steady ?? gate.steady;
           gate.steadyTones = m.steadyTones ?? gate.steadyTones;
           gate.delayFrames = m.delayFrames ?? gate.delayFrames;
+          if (m.openedBy) gate.openedBy = m.openedBy;
         }
       };
     } catch {

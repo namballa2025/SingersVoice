@@ -3,6 +3,19 @@
 Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subject wins.
 
 ## Audio
+- **16 Dec (13:33) — the levels reset is a mark in the settings themselves, never a device-local one**
+  (`AudioPluginSettings.levelsV6`): the Config folder's copy comes back within seconds of a start and wins when it is
+  newer; a reset that the pull can undo is no reset. The reset copy is stamped now, so it is the newer one everywhere.
+- **16 Dec (13:33) — outside a phrase, nothing within 16 dB of the room opens the gate** (`OUT_OF_PHRASE_OVER_ROOM_DB`):
+  the loud and bright rules measure against the voice's recent level, which falls between phrases; on a quiet microphone
+  it fell to the breaths. A word's "s" or a shout starting a phrase stands 20 dB and more over any room.
+- **16 Dec (13:33) — the picture's delay is measured in time, never in frames** (`pickDelayedFrame`): a ring of ticks
+  holds the picture back by however slowly the timer runs; on a straining computer that was 800 ms.
+- **16 Dec (13:33) — the loop verdict reads clean or saturated readings only**: a period's comb has a tooth every few
+  milliseconds, so "the lag stays while the pitch moves" could only ever fire on singing; and no loop is shorter than the
+  device's own round trip.
+- **16 Dec (13:33) — a quiet microphone is said, not compensated further**: the leveller's +12 (+24 on a phone) is the
+  app's whole reach; what helps past it is at the microphone (closer, or its gain), and the stage says so.
 - **16 Dec (06:29) — echo cancellation is the singer's switch, off by default** (`appSettings.echoCancel`, `aecOn`): the
   browser's canceller suppresses the singer as an echo while the music plays (the logs: −27…−55 dBFS in the mix with
   it, −9 without) — the "noise cancellation muting vocals" of every complaint since 10 Dec. On speakers the loop is
