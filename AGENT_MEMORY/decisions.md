@@ -3,6 +3,20 @@
 Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subject wins.
 
 ## Audio
+- **16 Dec (late) — the speakers are heard, never only guessed** (`audio-modes.md` "16 Dec 2026, later"): a device's
+  name said headphones on the owner's machine while they sat at speakers, and the night's recording was a feedback
+  roar. The count-in's clicks back out of the speakers (`sync.ts clicksBack`) and the track found in the microphone
+  (`worklets/loop-watch.js`) latch the speakers mode for the session; a tap to headphones is believed, and the loop
+  watch then asks for more. Chosen over asking the singer every time (the owner: no hidden flows, a plain chip) and
+  over a louder guess from names (names lie). The loop watch reads two bands — the whole band for the lag, the top of
+  the band to confirm it — because a singer in tune with the melody correlates with the track in the whole band alone;
+  a dark track can only be confirmed slowly (8 reports). A false "speakers" costs one tap; a missed one cost the night.
+- **16 Dec (late) — a microphone wired to the computer by its name is never a phone-call line** (`wiredMicByName`): the
+  bandwidth measure is a measure of what the microphone HEARS, and a room's roar has nothing over 11 kHz either.
+- **16 Dec (late) — the suppressor's learning paths stay as they were** (`gate.js`): a cut that learnt a periodic sound
+  only when it was one steady tone took the 4 dB music shave to 0 in the gate's test and lost the lab's §0d whine
+  under hiss (periodic, never steady under hiss: nothing learnt). Music in the room is echo cancellation's work, and
+  the speakers mode comes on by itself now; the whine is the suppressor's.
 - **10 Dec — the earphones' delay is measured by the count-in, not guessed from the browser** (`countInClicks`,
   `countAlong`; `audio-modes.md`): a Bluetooth hands-free line sits 300–500 ms behind and no browser reports it (the
   owner's 9 Dec file: the voice half a second behind the music). The three clicks the singer counts along with are the

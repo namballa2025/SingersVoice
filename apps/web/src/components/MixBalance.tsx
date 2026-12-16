@@ -10,7 +10,7 @@
 import { EARS_TRACK_GAIN_MAX, EARS_TRACK_GAIN_MIN } from '@singersvoice/protocol';
 import { MIX_BALANCE_MAX, MIX_BALANCE_MIN, MIX_STEP_DB, MIX_TRACK_DEFAULT_DB, MIX_VOCAL_DEFAULT_DB } from '../audio/gain.ts';
 import type { AudioEngine } from '../audio/engine.ts';
-import { monitorOn, onSpeakers, outputGuess, setOutput } from '../lib/listening.ts';
+import { monitorOn, onSpeakers, outputGuess, setOutput, speakersHeard } from '../lib/listening.ts';
 import { appSettings, audioSettings, updateApp, updateAudio } from '../state/settings.ts';
 import { IcHeadphones, IcSpeaker } from './icons.tsx';
 
@@ -116,9 +116,10 @@ export function EarsTrack(props: { compact?: boolean }) {
 export function ListeningChoice(props: { compact?: boolean }) {
   const output = appSettings.value.output;
   const speakers = onSpeakers.value;
-  const guessed = output === 'auto';
+  const heard = speakersHeard.value;
+  const guessed = output === 'auto' && !heard;
   return (
-    <div class="stack" style="gap:6px" data-listening={speakers ? 'speakers' : 'headphones'} data-listening-choice={output}>
+    <div class="stack" style="gap:6px" data-listening={speakers ? 'speakers' : 'headphones'} data-listening-choice={output} data-listening-heard={heard ? heard.how : undefined}>
       <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
         <span class="small">Listening on</span>
         <button class={`btn sm ${speakers ? 'primary' : 'ghost'}`} aria-pressed={speakers} onClick={() => setOutput('speakers')} data-listen-speakers>
@@ -128,12 +129,13 @@ export function ListeningChoice(props: { compact?: boolean }) {
           <IcHeadphones size={16} /> Headphones
         </button>
         {guessed && <span class="small muted">({outputGuess.value === null ? 'headphones until the browser says otherwise' : "the browser's guess"})</span>}
+        {heard && <span class="small muted">(the microphone hears your speakers: {heard.how === 'clicks' ? 'the count-in came back' : 'the music is in it'}, {heard.lagMs} ms)</span>}
       </div>
       {!props.compact && (
         <span class="small muted">
           {speakers
             ? 'Speakers: the music is kept out of your recording (echo cancellation) and Hear myself is off — you hear your own voice in the room.'
-            : 'Headphones: the cleanest voice (no echo cancellation); Hear myself is yours to switch on.'}
+            : 'Headphones: the cleanest voice (no echo cancellation); Hear myself is yours to switch on. If the microphone hears your speakers anyway, the stage switches to speakers by itself.'}
         </span>
       )}
     </div>
@@ -143,9 +145,10 @@ export function ListeningChoice(props: { compact?: boolean }) {
 /** The stage's own word on it: a chip that says speakers or headphones, and switches on a tap. */
 export function ListeningChip() {
   const speakers = onSpeakers.value;
+  const heard = speakersHeard.value;
   return (
-    <button class="chip" type="button" data-listening-chip={speakers ? 'speakers' : 'headphones'} title={speakers ? "On speakers: the music is kept out of your recording, Hear myself is off. Tap if you're on headphones." : "On headphones: Hear myself is yours. Tap if you're on speakers."} onClick={() => setOutput(speakers ? 'headphones' : 'speakers')}>
-      {speakers ? <IcSpeaker size={14} /> : <IcHeadphones size={14} />} {speakers ? 'speakers' : 'headphones'}
+    <button class={`chip ${heard ? 'warn' : ''}`} type="button" data-listening-chip={speakers ? 'speakers' : 'headphones'} data-listening-heard={heard ? heard.how : undefined} title={heard ? `The microphone hears your speakers (${heard.lagMs} ms): Hear myself is off and echo cancellation on. Tap only if you are really on headphones.` : speakers ? "On speakers: the music is kept out of your recording, Hear myself is off. Tap if you're on headphones." : "On headphones: Hear myself is yours. Tap if you're on speakers."} onClick={() => setOutput(speakers ? 'headphones' : 'speakers')}>
+      {speakers ? <IcSpeaker size={14} /> : <IcHeadphones size={14} />} {speakers ? (heard ? 'speakers · heard' : 'speakers') : 'headphones'}
     </button>
   );
 }
@@ -200,9 +203,10 @@ export function EarsDelayNote(props: { engine: AudioEngine | null }) {
   const device = Math.round(e.deviceLatencyMs);
   const total = chain + device;
   const measured = e.measuredDeviceMs !== null;
+  const tune = Math.round(e.pitchDelayMs); // a tuning preset holds the voice by a few periods on top (16 Dec: "17 ms is the app" explained)
   return (
     <p class="small muted" data-ears-delay={`${total}:${chain}:${device}:${measured ? 'measured' : 'reported'}`}>
-      You hear yourself about {total} ms after you sing: {chain} ms is the app, {device} ms is this device ({measured ? 'measured' : "the browser's figure"}). Wired headphones are the quickest; Bluetooth adds 100–200 ms of its own.
+      You hear yourself about {total} ms after you sing: {chain} ms is the app{tune > 0 ? ` (${tune} ms of it the pitch correction of this preset)` : ''}, {device} ms is this device ({measured ? 'measured' : "the browser's figure"}). Wired headphones are the quickest; Bluetooth adds 100–200 ms of its own.
     </p>
   );
 }

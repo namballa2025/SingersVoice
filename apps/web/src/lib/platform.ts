@@ -66,6 +66,16 @@ export function bytes(n: number): string {
  * output's; null when it cannot tell — no output devices, or no names yet (names come once a microphone or camera
  * has been allowed). Unreliable on the web by nature: the singer's own word on the stage overrides it.
  */
+/**
+ * A microphone that is wired to the computer by its name (16 Dec): a USB device (the browser appends its "(vid:pid)" —
+ * "HyperX QuadCast (03f0:0491)" — or says USB), or the computer's own ("Built-in", "Internal"). Such a microphone is
+ * never a phone-call line, whatever the room makes its sound look like: the owner's USB microphone, with the speakers
+ * roaring into it, was called one by the bandwidth measure and the chain fitted to a phone line.
+ */
+export function wiredMicByName(label: string): boolean {
+  return /\([0-9a-f]{4}:[0-9a-f]{4}\)|\busb\b|built-in|internal/i.test(label);
+}
+
 export async function headphonesLikely(): Promise<boolean | null> {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();

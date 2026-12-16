@@ -211,6 +211,8 @@ export function monoOf(buffer: AudioBuffer, seconds: number): Float32Array {
 export interface CountAlongClick {
   /** Ms after the click that the microphone heard a sound start (null: none). */
   lagMs: number | null;
+  /** How long that sound stood (ms): from its onset until the envelope first fell 10 dB under its peak; null when it had not fallen by the window's end — or when nothing started. A click back out of the speakers is over within a few tens of ms, a word is not (16 Dec). */
+  lengthMs: number | null;
   /** The microphone was not quiet in the moment before the click (talking, singing, a noisy room): nothing can be read off this click. */
   busy: boolean;
 }
@@ -222,7 +224,17 @@ export interface CountAlongResult {
 }
 
 /** The count-along's rules: the clicks' spacing; the answer within this window after a click; quiet this long before it; agreement. */
-export const COUNT_ALONG = {
+export interface CountAlongRules {
+  spacingS: number;
+  clicks: number;
+  minMs: number;
+  maxMs: number;
+  quietMs: number;
+  riseDb: number;
+  agreeMs: number;
+  roomMaxDb: number;
+}
+export const COUNT_ALONG: CountAlongRules = {
   /** The clicks this far apart (s): room for an answer of up to ~800 ms (a Bluetooth earphone's) and the word itself before the next click. */
   spacingS: 1.2,
   /** How many clicks. */
@@ -239,7 +251,26 @@ export const COUNT_ALONG = {
   agreeMs: 90,
   /** A room is at most this loud (dB of the envelope): louder is not quiet, whatever the rest of the recording is like. */
   roomMaxDb: -40,
-} as const;
+};
+
+/**
+ * The same clicks read for one question only (16 Dec): did they come back out of the SPEAKERS into the microphone?
+ * An answer from 4 ms on (a wired device's round trip can be under the 40 ms a person needs), none past 160 ms, two
+ * of them within 30 ms of each other — and each over within `CLICK_HEARD_LENGTH_MS` (`lengthMs`): a click is a burst,
+ * a counted word is not. `clicksBack` reads the result (engine.ts `countInClicks`).
+ */
+export const CLICKS_HEARD: CountAlongRules = { ...COUNT_ALONG, minMs: 4, maxMs: 160, agreeMs: 30 };
+export const CLICK_HEARD_LENGTH_MS = 60;
+
+/**
+ * The count-in's clicks back out of the speakers into the microphone — `result` read with the `CLICKS_HEARD` rules: their lag (ms), or null
+ * when the answers were a person's words (a sound that stood longer than `CLICK_HEARD_LENGTH_MS`) or nothing.
+ */
+export function clicksBack(result: CountAlongResult): number | null {
+  if (result.roundTripMs === null) return null;
+  const bursts = result.clicks.filter((c) => c.lagMs !== null && c.lengthMs !== null && c.lengthMs <= CLICK_HEARD_LENGTH_MS && Math.abs(c.lagMs - result.roundTripMs!) <= 30);
+  return bursts.length >= 2 ? result.roundTripMs : null;
+}
 
 /**
  * The count-in's clicks answered — by the singer's voice ("one, two, three" with the clicks) or, on speakers, by the
@@ -249,7 +280,7 @@ export const COUNT_ALONG = {
  * the median of the answers that agree within `agreeMs`, when two or more do; one answer, or answers all over the
  * place (a song playing in the room), gives nothing. The envelope is broadband (a word, a clap, a click: any sound).
  */
-export function countAlong(recording: Float32Array, rate: number, sentMs: number[], rules = COUNT_ALONG): CountAlongResult {
+export function countAlong(recording: Float32Array, rate: number, sentMs: number[], rules: CountAlongRules = COUNT_ALONG): CountAlongResult {
   const env = envelopeDb(recording, rate);
   const toIdx = (ms: number) => Math.round((ms / 1000) * ENV_RATE);
   // The room: the quietest the recording gets (its 15th percentile), and never louder than a quiet room — what an answer,
@@ -260,11 +291,11 @@ export function countAlong(recording: Float32Array, rate: number, sentMs: number
   const clicks: CountAlongClick[] = sentMs.map((sent) => {
     const from = toIdx(sent);
     const q0 = Math.max(0, from - toIdx(rules.quietMs));
-    if (from <= q0 + 4 || from >= env.length) return { lagMs: null, busy: false };
+    if (from <= q0 + 4 || from >= env.length) return { lagMs: null, lengthMs: null, busy: false };
     // The moment before the click: busy when its median stands over the room (a sound still going on — singing, talking, a loud room).
     const before = [...env.subarray(q0, from)].sort((a, b) => a - b);
     const quiet = before[Math.floor(before.length / 2)]!;
-    if (quiet > room + rules.riseDb) return { lagMs: null, busy: true };
+    if (quiet > room + rules.riseDb) return { lagMs: null, lengthMs: null, busy: true };
     const floor = Math.max(room, quiet);
     const a = Math.min(env.length, from + toIdx(rules.minMs));
     const b = Math.min(env.length, from + toIdx(rules.maxMs));
@@ -273,10 +304,26 @@ export function countAlong(recording: Float32Array, rate: number, sentMs: number
         // The onset: back to where the rise began (half the way up), no earlier than the click.
         let at = i;
         while (at > from && env[at - 1]! > floor + rules.riseDb / 2) at--;
-        return { lagMs: Math.round(((at - from) / ENV_RATE) * 1000), busy: false };
+        // How long the sound stood: its peak over the first 60 ms, then the first moment after the peak 10 dB under it.
+        let peak = -200;
+        let peakAt = at;
+        for (let j = at; j < Math.min(b, at + toIdx(60)); j++) {
+          if (env[j]! > peak) {
+            peak = env[j]!;
+            peakAt = j;
+          }
+        }
+        let lengthMs: number | null = null;
+        for (let j = peakAt; j < b; j++) {
+          if (env[j]! <= peak - 10) {
+            lengthMs = Math.round(((j - at) / ENV_RATE) * 1000);
+            break;
+          }
+        }
+        return { lagMs: Math.round(((at - from) / ENV_RATE) * 1000), lengthMs, busy: false };
       }
     }
-    return { lagMs: null, busy: false };
+    return { lagMs: null, lengthMs: null, busy: false };
   });
   const lags = clicks.map((c) => c.lagMs).filter((l): l is number => l !== null);
   if (lags.length < 2) return { roundTripMs: null, clicks };

@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { NOISY_MIC_DB, type AudioEngine } from '../audio/engine.ts';
-import { monitorOn } from '../lib/listening.ts';
+import { monitorOn, speakersHeard } from '../lib/listening.ts';
 import { deviceMicInstead, listMics, type MicChoice } from '../lib/mics.ts';
 import { toast } from '../lib/toast.ts';
 import { appSettings, audioSettings, updateApp, updateAudio } from '../state/settings.ts';
@@ -66,6 +66,13 @@ export function NoisyMicNotice(props: { engine: AudioEngine | null }) {
   const noise = props.engine?.inputNoiseDb.value ?? null;
   const info = props.engine?.inputInfo.value ?? null;
   if (noise === null || noise < NOISY_MIC_DB || !info) return null;
+  // (16 Dec) With the speakers in the microphone the noise is the room, not the microphone: say that instead.
+  if (speakersHeard.value)
+    return (
+      <span class="chip warn" data-noisy-mic={noise} data-noisy-room>
+        Your speakers are in the microphone ({noise} dB of room sound): echo cancellation keeps the music out of the take; turn the speakers down a little, or keep the microphone away from them.
+      </span>
+    );
   return (
     <span class="chip warn" data-noisy-mic={noise}>
       Noisy microphone ({info.label || 'this one'}: hiss at {noise} dB). The take is cleaned up as far as it goes; for a cleaner sound turn off any microphone boost in your system's sound settings, keep the microphone away from the computer, or try another one.

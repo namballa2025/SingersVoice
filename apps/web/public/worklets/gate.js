@@ -563,6 +563,10 @@ class SvGateProcessor extends AudioWorkletProcessor {
     // Learn the noise while the gate is closed and the input is at its floor (no voice, no breath in it) — and (16 Dec)
     // outside a phrase, from hops whose period finder saw nothing: never a quiet line the gate doubted.
     // (and before the first voice has been heard at all, from the warm-up on: whatever is there then is the room)
+    // (16 Dec, later: a cut that let the long-shut and before-the-first-voice paths learn a periodic sound only when it
+    // was a STEADY tone — so that music from the room's speakers was never the noise — lost the 15 Dec whine under a
+    // louder hiss (periodic, never steady by the tone rule under hiss: nothing learnt at all). Music in the room is
+    // echo cancellation's work — the speakers mode, heard by the microphone itself now (lib/listening.ts).)
     const longShut = !this.open && this.clock - this.closedSince >= NS_LEARN_CLOSED_S * sampleRate;
     const learn = !this.open && !this.inPhrase && (this.quietRun >= NS_LEARN_RUN || longShut || (!this.heardVoice && this.clock >= this.warmEnd)) && this.hopLevelDb <= this.floorDb + NS_LEARN_OVER_FLOOR_DB;
     const alpha = this.learned < NS_INIT_HOPS ? 0.25 : this.nsAlpha;

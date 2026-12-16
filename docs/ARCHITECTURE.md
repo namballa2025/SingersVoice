@@ -1322,7 +1322,16 @@ Settings — or, on 'auto', the browser's guess from the default output device's
 QuadCast)" reads as speakers, "Headphones (…)" as headphones, a browser's fake devices as unknown = headphones;
 on speakers the room's music and the count-in come back out of the microphone, and Hear myself is off — the voice
 out of the speakers into the microphone again is a loop; `AudioEngine.setSpeakers` changes it in place the way
-talk-back does) — and, in a live meet,
+talk-back does. **And the microphone's own word beats every name** (16 Dec, later — the owner's machine named its
+speakers nothing like speakers, and the night's recording was that loop, a roar): the count-in's three clicks back
+out of the speakers within a device's round trip (`sync.ts clicksBack`: answers from 4 to 160 ms, two within 30 ms,
+each over within 60 ms — a click is a burst, a counted word is not) and the track found in the microphone at one
+steady lag (`public/worklets/loop-watch.js` 'sv-loop-watch', the player's output against the microphone: the whole
+band at 4 kHz for the lag, 5–400 ms, every second; the top of the band — 2.5 kHz and up — at that lag to confirm it,
+since a singer in tune with the melody correlates with the track in the whole band but never up there; three
+confirmed reports in a row, eight unconfirmed) latch the speakers mode for the session (`listening.ts speakersHeard`:
+the chip "speakers · heard", a toast once); the chip tapped to headphones drops it and the loop watch then needs
+more) — and, in a live meet,
 while talk-back plays (between songs, during a pause: the other singers' voices out of this device's
 speakers would otherwise come back through its mic to everyone, late, and loop between two phones on
 speakers): `AudioEngine.setTalkback` asks the live track for it (`applyConstraints` — Firefox
@@ -1382,7 +1391,8 @@ phrase, the whine −67, the voice within 0.1 dB of the clean render, the hiss u
 **It also measures the microphone's
 bandwidth** — on every hop whose energy above 2 kHz is over −75 dBFS, the energy above 11 kHz (eighth-order Butterworth high-passes) against the energy
 above 2 kHz, the 90th percentile over 6 s — and the engine judges a phone-call line from it (`inputBand`: under
-0.015 'phone', over 0.035 'full', 200 hops first): the chain is then fitted to the line (`setNarrowband`: a 7.2 kHz
+0.015 'phone', over 0.035 'full', 200 hops first; a microphone wired to the computer by its name — a USB "(vid:pid)",
+"USB", "Built-in" — is never 'phone', whatever the room makes its sound look like (16 Dec: a roar read as a phone line)): the chain is then fitted to the line (`setNarrowband`: a 7.2 kHz
 low-pass crossfaded in after the EQ, the presence boost capped at +2 dB, the high shelf and the exciter off, the
 gate's release 0.3 s to hide the headset's noise-reduction gaps) and the stage bar says "Phone-call microphone
 (name): thin sound, about half a second behind" with "Use this device's microphone" (`lib/mics.ts`: the device's own

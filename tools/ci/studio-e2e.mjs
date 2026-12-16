@@ -617,8 +617,9 @@ try {
   await page.getByRole('button', { name: 'Start singing' }).click();
   await page.locator('button', { hasText: 'Finish' }).waitFor({ timeout: 30000 });
   await wait(5000);
-  const busy = await page.evaluate(() => ({ result: window.__svEngine.countIn.value?.result ?? null, remembered: localStorage.getItem('sv.audio.rtt') }));
+  const busy = await page.evaluate(() => ({ result: window.__svEngine.countIn.value?.result ?? null, remembered: localStorage.getItem('sv.audio.rtt'), heard: document.querySelector('[data-listening-chip]')?.dataset.listeningHeard ?? null }));
   check(busy.result !== null && busy.result.roundTripMs === null && busy.remembered === null, `a microphone that sings through the count-in measures nothing: ${JSON.stringify(busy.result)}`);
+  check(busy.heard === null, `…and its clicks were not heard back out of any speakers (16 Dec: the chip ${busy.heard ?? 'says nothing of it'})`);
   await page.locator('[data-cancel-take]').click();
   await page.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
 
@@ -649,6 +650,13 @@ try {
       return r.chip === 'headphones' && r.aec === false && r.hear === 'on' && r.monitorGain > 0.5 ? r : null;
     }, 15000);
     check(hp !== null && hp.choice === 'headphones', `the chip tapped: headphones — the microphone captured again without echo cancellation, Hear myself back, the choice kept (${JSON.stringify(hp)})`);
+    // The loop watch (16 Dec): the song playing, the fake microphone singing its own voice — the track is not found in it
+    // (nothing of the speakers reaches this browser's microphone), so headphones it stays and no "speakers · heard".
+    const loop = await until(async () => {
+      const r = await page.evaluate(() => ({ report: window.__svEngine.loopReport.value, heard: document.querySelector('[data-listening-chip]')?.dataset.listeningHeard ?? null, chip: document.querySelector('[data-listening-chip]')?.dataset.listeningChip }));
+      return r.report && r.report.refDb > -60 && r.report.micDb > -70 ? r : null; // a report with the song playing and the voice in the microphone
+    }, 25000);
+    check(loop !== null && loop.report.corr < 0.2 && loop.heard === null && loop.chip === 'headphones', `the loop watch hears nothing of the speakers in this microphone: correlation ${loop?.report?.corr} at ${loop?.report?.lagMs} ms (the top of the band ${loop?.report?.hf}; the track at ${loop?.report?.refDb} dBFS, the microphone at ${loop?.report?.micDb}), the chip still ${loop?.chip}${loop?.heard ? ` · ${loop.heard}` : ''}`);
     await page.locator('[data-cancel-take]').click();
     await page.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
     await page.goto(url(`/studio/sing/${trackId}`), { waitUntil: 'networkidle' });
@@ -951,12 +959,13 @@ try {
       const cap = [...window.__gum].reverse().find((g) => g.audio && g.done);
       const ctxEpoch = Date.now() - e.ctx.currentTime * 1000;
       const expected = cap && c ? c.clicksAt.map((at, k) => Math.round(cap.done + (wordAtS + 1.2 * k) * 1000 - (ctxEpoch + at * 1000))) : null;
-      return { clicks: c ? c.clicksAt.length : 0, result: c ? c.result : null, expected, roundTripMs: e.roundTripMs, chainMs: e.chainLatencyMs, holdMs: show.trackHoldMs, remembered: rtt, toast: document.querySelector('.toast')?.textContent ?? '' };
+      return { clicks: c ? c.clicksAt.length : 0, result: c ? c.result : null, expected, roundTripMs: e.roundTripMs, chainMs: e.chainLatencyMs, holdMs: show.trackHoldMs, remembered: rtt, toast: document.querySelector('.toast')?.textContent ?? '', heard: document.querySelector('[data-listening-chip]')?.dataset.listeningHeard ?? null, chip: document.querySelector('[data-listening-chip]')?.dataset.listeningChip };
     }, WORD_AT_S);
     const rt = ci.result?.roundTripMs ?? null;
     console.log(`count-in: ${JSON.stringify(ci)}`);
     const expectedLag = ci.expected ? ci.expected[0] : null;
     check(ci.clicks === 3 && rt !== null && rt >= 40 && rt <= 850, `the count-in answered: three clicks, the round trip read off the answers — ${rt} ms (${JSON.stringify(ci.result?.clicks)})`);
+    check(ci.heard === null && ci.result?.clicks?.every((k) => k.lagMs === null || k.lengthMs === null || k.lengthMs > 60), `…by a person's words (each ${JSON.stringify(ci.result?.clicks?.map((k) => k.lengthMs))} ms long), not the clicks back out of speakers: the chip says ${ci.chip}${ci.heard ? ` · ${ci.heard}` : ''}`);
     if (expectedLag !== null && expectedLag >= 60 && expectedLag <= 1000) check(rt !== null && rt <= expectedLag + 60 && rt >= expectedLag - 250, `…and it is the words' own lag: ${rt} ms against the ${expectedLag} ms the capture's clock says (the file runs from up to a quarter second before the capture's promise resolves; ${JSON.stringify(ci.expected)})`);
     else console.log(`info the words' expected lag (${expectedLag} ms) fell outside the count-along's window on this machine: the figure itself is not compared`);
     check(ci.result !== null && ci.result.clicks.filter((c) => c.lagMs !== null).length >= 2 && ci.result.clicks.every((c) => !c.busy), 'at least two answers agree, none of the clicks was busy');

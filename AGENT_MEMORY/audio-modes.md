@@ -374,7 +374,69 @@ jack reads as speakers on their Windows (one tap fixes it either way).
 
 **Trade-offs taken** (`decisions.md`): a phrase's first plosive after a rest is softened for 15–20 ms (no bang is worth
 more); without echo cancellation the room's music is learnt as the noise in long breaks and shaves the next phrase
-by up to 4 dB (the speakers mode is the cure); a whine within 6 dB of the singing is not caught by the steady rule.
+by up to 4 dB (the speakers mode is the cure — and the microphone itself switches it on now, below); a whine within
+6 dB of the singing is not caught by the steady rule.
+
+## 16 Dec 2026, later: the speakers HEARD, not guessed (PPDTrial_11.mp4 — the first recording on the new build)
+
+The recording showed the chip saying **headphones** with Hear myself ON while the owner listened on speakers: the
+default output's name on their machine carries none of the headphone words (or the chip had been tapped), the speakers
+mode never came on, and the voice went speakers → microphone → speakers: a broadband roar at the ears' limiter's
+ceiling from 71 s to the end. A guess from a device's name is not enough; the microphone itself says whether it hears
+the speakers, and that word wins.
+
+**Two pieces of physical evidence** (`lib/listening.ts` `speakersHeard`, `reportSpeakersHeard`, `loopEvidenceNeeded`):
+1. **The count-in's clicks back** (`sync.ts` `CLICKS_HEARD`, `clicksBack`; `engine.countInClicks`): the count-in's
+   recording read a second time with rules for this one question — an answer from 4 ms on (a wired device's round trip
+   can be under the 40 ms a person needs), none past 160 ms, two within 30 ms of each other, and each over within 60 ms
+   (`CountAlongClick.lengthMs`: from the onset until the envelope first falls 10 dB under its peak — a click is a burst,
+   a counted word stands 150 ms and more). On speakers this says so before a note is sung; the latency measure
+   (`COUNT_ALONG`, unchanged) reads the same clicks as the device's round trip, as on 10 Dec.
+2. **The loop watch** (`public/worklets/loop-watch.js` 'sv-loop-watch'; `engine.makeLoopWatch`, `loopReport`): input 0
+   the player's output (the track as it goes to the speakers — never the voice monitor, which the microphone always
+   correlates with a chain's hold later), input 1 the microphone after `trim`. Two looks every second: the WHOLE BAND
+   (low-passed, 4 kHz; the last second of the microphone against the track at every lag 5–400 ms, normalized by the
+   energy under each lag's window, 24 lags a block) finds the lag; the TOP OF THE BAND (2.5 kHz and up at 12 kHz, the
+   last 0.25 s, at that lag ± 2 ms only) confirms it — a singer on headphones singing in tune with the melody
+   correlates in the whole band (the same note is the same waveform while the two hold a phase) but never above
+   2.5 kHz, where the track's brightness comes back out of the speakers at the one lag. Report
+   `{ corr, lagMs, hf, hfDb, refDb, micDb }`. The engine counts reports in a row at one lag (± `LOOP_LAG_AGREE_MS` 10)
+   with `corr ≥ LOOP_CORR` 0.2, the track over −50 dBFS and the microphone over −70: `LOOP_HITS` 3 when the top band
+   confirms (`hf ≥ LOOP_HF_CORR` 0.12), `LOOP_HITS_UNCONFIRMED` 8 when it cannot (a dark track). Cost: ~6 M multiply-adds
+   a second in the whole band, a few dozen lags in the top band; the node is kept alive by a silent sink.
+
+**What follows**: `onSpeakers` is true while `speakersHeard` is set (whatever `appSettings.output` says) → Hear myself off,
+echo cancellation on (the existing speakers mode), the chip "speakers · heard" (`data-listening-heard` clicks | loop)
+and a toast once ("Your speakers reach the microphone (the count-in came back | the music is in it, N ms) — Hear
+myself is off and echo cancellation on. On headphones after all? Tap the speakers chip."). The chip tapped to
+headphones drops the latch (`setOutput('headphones')`) and the loop watch then needs 6 confirmed reports at 0.25 and
+never an unconfirmed verdict; the clicks are believed again whatever was tapped. Nothing is stored: the evidence is
+the session's.
+
+**Also from the recording** — what the roar had done, fixed on its own account:
+- the bandwidth measure called the HyperX QuadCast a phone-call line (the roar: nothing over 11 kHz against the mids)
+  and the chain was fitted to a phone call: a microphone wired to the computer by its name — a USB "(vid:pid)", "USB",
+  "Built-in", "Internal" — is never 'phone' (`platform.ts wiredMicByName`, `engine.judgeBandwidth`);
+- the suppressor learnt the room's music before the first voice and in every break of 2 s, and shaved the next
+  phrase by 4 dB where their harmonics met: tried and REVERTED — a cut that let those paths learn a periodic sound only
+  when it was one steady tone (`steady || clarity < NS_LEARN_CLARITY`) read 0.0 dB in the gate's music test but lost
+  the audio lab's §0d: the 15 Dec whine under a louder hiss is periodic and never steady by the tone rule (the NSDF dip
+  fails under hiss), so nothing was learnt at all and the whine stood 20 dB short. The music's 4 dB stays a documented
+  trade-off of the headphones mode with speakers in the room; with the speakers heard, echo cancellation is the cure;
+- the Noisy microphone chip, with the speakers heard, says "Your speakers are in the microphone (N dB of room sound)"
+  instead of blaming the microphone (`data-noisy-room`);
+- the delay note names the pitch stage's share: "17 ms is the app (11 ms of it the pitch correction of this preset)"
+  (`engine.pitchDelayMs`): a tuning preset (Natural Tune, Pop Star, Robot) holds the voice by a few periods.
+
+**Measured**: `loopWatchWorklet.test.ts` (8: headphones — both looks under the chance line; speakers — found at 60 ms
+and confirmed report after report under a voice; nobody singing — near 1 with the top band; a singer in tune with the
+melody — the whole band over the bar, the top band never; the track silent — nothing; the clicks back at 28 ms heard
+(and the latency measure reading the same 28); counted words 60 ms after the clicks not clicks; one click or nothing —
+nothing); the studio e2e (the loop watch hears nothing of the speakers in the fake
+microphone during a take: correlation under 0.2, the chip headphones; the count-in sung through and the counting
+browser's words: the chip never "heard"). **Not verifiable here**: the owner's room — whether their speakers' leak
+reads over 0.2 at their microphone (the roar did, by a mile) and what lag; whether the clicks come back through their
+speakers at the count-in's −18 dBFS.
 
 ## The voice gate and the howl suppressor (24 Nov evening; both modes, at the chain's start)
 

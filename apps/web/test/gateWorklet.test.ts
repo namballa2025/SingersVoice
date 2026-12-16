@@ -465,8 +465,10 @@ describe("'sv-gate' worklet", () => {
       // (the music alone between the phrases may pass as a voice where it is clearly periodic — a chord on an octave —
       // and is turned down where it is not; before the first voice and in a break of two seconds and more the suppressor
       // takes it for the noise and shaves the next phrase by a few dB where their harmonics meet (4 here). Keeping the
-      // music out of the microphone is echo cancellation's work — the speakers mode, where the leak sits 20–30 dB lower;
-      // the gate's is never to shut the singer out behind it.)
+      // music out of the microphone is echo cancellation's work — the speakers mode, where the leak sits 20–30 dB lower,
+      // and which the microphone itself switches on when it hears the speakers (16 Dec later); the gate's is never to
+      // shut the singer out behind it. A cut that learnt a periodic sound only when it was one steady tone read 0.0 here
+      // and lost the 15 Dec whine under a louder hiss — not steady by the tone rule, so nothing learnt.)
       expect((g.reports.at(-1) as { noiseDb: number }).noiseDb).toBeLessThan(-30);
     } finally {
       g.cleanup();

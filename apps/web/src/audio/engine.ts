@@ -3,9 +3,10 @@
  * (optional) monitor, and the backing-track player. Created on a user gesture (iOS requirement).
  */
 import { signal } from '@preact/signals';
-import { COUNT_ALONG, countAlong, type CountAlongResult } from './sync.ts';
+import { CLICKS_HEARD, COUNT_ALONG, clicksBack, countAlong, type CountAlongResult } from './sync.ts';
 import type { VoxForgeParams } from '@singersvoice/protocol';
-import { hasAudioWorklet, isIOS } from '../lib/platform.ts';
+import { hasAudioWorklet, isIOS, wiredMicByName } from '../lib/platform.ts';
+import { loopEvidenceNeeded, reportSpeakersHeard } from '../lib/listening.ts';
 import { DUCK, leveler, MONITOR_RIDER } from './mixBus.ts';
 import { LIMITER_RATIO, makeCompressor, type Compressor } from './dynamics.ts';
 import { MIX_TARGETS } from './loudness.ts';
@@ -28,7 +29,7 @@ export function noteName(midi: number): string {
 }
 
 /** Every AudioWorklet module the engine's context runs (the mix buses load the same files on theirs). */
-export const WORKLET_MODULES = ['pitch-shifter.js', 'recorder.js', 'mix-tap.js', 'mix-out.js', 'dynamics.js', 'shaper.js', 'leveler.js', 'gate.js', 'howl.js', 'ducker.js'] as const;
+export const WORKLET_MODULES = ['pitch-shifter.js', 'recorder.js', 'mix-tap.js', 'mix-out.js', 'dynamics.js', 'shaper.js', 'leveler.js', 'gate.js', 'howl.js', 'ducker.js', 'loop-watch.js'] as const;
 
 /** Every stream in the app runs at 48 kHz (Opus, AAC, the mix): the context asks for it, so nothing is resampled block by block on the way. */
 export const ENGINE_RATE = 48000;
@@ -71,6 +72,19 @@ export function clickBuffer(ctx: BaseAudioContext): AudioBuffer {
   }
   return buf;
 }
+/**
+ * The loop watch (16 Dec, worklets/loop-watch.js): the track found in the microphone at LOOP_CORR and more, at one lag
+ * (±LOOP_LAG_AGREE_MS) report after report (one a second), says the speakers are heard — after LOOP_HITS reports when
+ * the top of the band confirms them (its own correlation at that lag ≥ LOOP_HF_CORR: brightness back out of the
+ * speakers, which a singer in tune with the melody never gives), after LOOP_HITS_UNCONFIRMED when it cannot (a dark
+ * track, or a singer phase-locked to the melody that long). Chance reads under 0.1 in the whole band and under 0.06 in
+ * the top; a room's leak 0.2–1 and 0.13–1.
+ */
+export const LOOP_CORR = 0.2;
+export const LOOP_HF_CORR = 0.12;
+export const LOOP_LAG_AGREE_MS = 10;
+export const LOOP_HITS = 3;
+export const LOOP_HITS_UNCONFIRMED = 8;
 /** The ears' own ceiling (dBFS): the track the singer hears plus their own voice, under a limiter before the speakers (16 Dec). */
 export const EARS_CEILING_DB = -1;
 /** …with this much lookahead (s): a millisecond more on the way to the ears. */
@@ -202,6 +216,7 @@ export class AudioEngine {
       this.rideMonitor();
       this.makeEarsDuck();
       this.guardEars();
+      this.makeLoopWatch();
     } catch (e) {
       console.warn('AudioWorklet modules failed to load; falling back to plain chain', e);
       (this as { workletAvailable: boolean }).workletAvailable = false;
@@ -247,7 +262,10 @@ export class AudioEngine {
   async resume(): Promise<void> {
     await this.ready;
     if (this.ctx.state !== 'running') await this.ctx.resume();
-    if (!this.player) this.player = new BackingPlayer(this.ctx, this.earsDuck ?? this.master, this.workletAvailable);
+    if (!this.player) {
+      this.player = new BackingPlayer(this.ctx, this.earsDuck ?? this.master, this.workletAvailable);
+      if (this.loopWatch) this.player.gain.connect(this.loopWatch, 0, 0); // what goes to the speakers, for the loop watch
+    }
   }
 
   /**
@@ -278,6 +296,62 @@ export class AudioEngine {
     } catch {
       this.earsLimiter = null;
     }
+  }
+
+  /**
+   * Does the microphone hear the speakers? (16 Dec, worklets/loop-watch.js) — the track as it goes to the speakers
+   * against the microphone as it comes in, correlated every half second; three reports in a row with the same lag and a
+   * correlation over LOOP_CORR say yes, and lib/listening.ts then has the speakers mode on (Hear myself off, echo
+   * cancellation on) whatever the output device's name said. The last report is `loopReport` (support, the e2e).
+   */
+  private loopWatch: AudioWorkletNode | null = null;
+  readonly loopReport = signal<{ corr: number; lagMs: number; hf: number; hfDb: number; refDb: number; micDb: number } | null>(null);
+  private loopHits = 0;
+  private loopConfirmed = 0;
+  private loopLag = -1;
+
+  private makeLoopWatch(): void {
+    if (!this.workletAvailable || this.loopWatch) return;
+    try {
+      const node = new AudioWorkletNode(this.ctx, 'sv-loop-watch', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+      const sink = this.ctx.createGain();
+      sink.gain.value = 0;
+      node.connect(sink).connect(this.ctx.destination); // kept running by a silent sink
+      this.trim.connect(node, 0, 1); // the microphone as it comes in
+      node.port.onmessage = (e: MessageEvent) => {
+        const m = e.data as { type?: string; corr?: number; lagMs?: number; hf?: number; hfDb?: number; refDb?: number; micDb?: number };
+        if (m.type !== 'loop' || typeof m.corr !== 'number' || typeof m.lagMs !== 'number') return;
+        const r = { corr: m.corr, lagMs: m.lagMs, hf: m.hf ?? 0, hfDb: m.hfDb ?? -120, refDb: m.refDb ?? -120, micDb: m.micDb ?? -120 };
+        this.loopReport.value = r;
+        // Music playing, a microphone open, the track found in it at a steady lag: counted (and counted as confirmed when
+        // the top of the band agrees); anything else starts the count over.
+        const need = loopEvidenceNeeded();
+        const strong = r.corr >= Math.max(LOOP_CORR, need.corr) && r.refDb > -50 && r.micDb > -70 && r.lagMs >= 5;
+        const confirmed = strong && r.hf >= LOOP_HF_CORR;
+        if (strong && (this.loopLag < 0 || Math.abs(r.lagMs - this.loopLag) <= LOOP_LAG_AGREE_MS)) {
+          this.loopHits++;
+          this.loopConfirmed = confirmed ? this.loopConfirmed + 1 : 0;
+          this.loopLag = r.lagMs;
+        } else {
+          this.loopHits = strong ? 1 : 0;
+          this.loopConfirmed = confirmed ? 1 : 0;
+          this.loopLag = strong ? r.lagMs : -1;
+        }
+        const enough = this.loopConfirmed >= Math.max(LOOP_HITS, need.hits) || (need.unconfirmed > 0 && this.loopHits >= need.unconfirmed);
+        if (enough && reportSpeakersHeard(this.loopLag, r.corr, 'loop')) {
+          this.loopHits = 0;
+          this.loopConfirmed = 0;
+        }
+      };
+      this.loopWatch = node;
+    } catch {
+      this.loopWatch = null;
+    }
+  }
+
+  /** What the pitch stage holds the voice by (ms): a few periods while a preset tunes or shifts, 0 when it is dry. */
+  get pitchDelayMs(): number {
+    return this.chain?.pitchDelayMs ?? 0;
   }
 
   /** What the ears' limiter adds on the way to the speakers (ms; 0 without it). */
@@ -403,7 +477,10 @@ export class AudioEngine {
     const g = this.chain?.gate;
     if (!g || g.bandRatio < 0 || g.bandHops < BAND_MIN_HOPS) return;
     const now = this.inputBand.value;
-    const next = g.bandRatio < NARROWBAND_RATIO ? 'phone' : g.bandRatio > FULLBAND_RATIO ? 'full' : now;
+    let next: 'unknown' | 'full' | 'phone' = g.bandRatio < NARROWBAND_RATIO ? 'phone' : g.bandRatio > FULLBAND_RATIO ? 'full' : now;
+    // A microphone wired to the computer by its name is a real one whatever it is hearing (16 Dec: a USB microphone with
+    // the speakers' music in it read narrowband — the room, not the line).
+    if (next === 'phone' && wiredMicByName(this.inputLabel.value)) next = 'full';
     if (next === now) return;
     this.inputBand.value = next;
     this.chain?.setNarrowband(next === 'phone');
@@ -466,15 +543,20 @@ export class AudioEngine {
     await new Promise<void>((r) => setTimeout(r, Math.max(0, (readAt - ctx.currentTime) * 1000)));
     if (this.countInRec?.rec !== rec) return null; // another count-in (a restart) took over
     let result: CountAlongResult | null = null;
+    let heard: number | null = null;
     try {
       const take = await rec.stop();
       const sentMs = clicksAt.map((at) => (at - startAt) * 1000);
       result = countAlong(take.pcm, take.sampleRate, sentMs);
+      // The clicks themselves back out of the speakers (16 Dec): read once more for that question alone.
+      heard = clicksBack(countAlong(take.pcm, take.sampleRate, sentMs, CLICKS_HEARD));
     } catch {
       result = null;
     }
     this.endCountInRec();
     if (result?.roundTripMs !== null && result?.roundTripMs !== undefined) this.rememberDeviceLatency(result.roundTripMs, 'count-in');
+    // The speakers reach the microphone: the speakers mode, before the music starts.
+    if (heard !== null) reportSpeakersHeard(heard, 1, 'clicks');
     this.countIn.value = { clicksAt, result };
     return result;
   }
@@ -556,6 +638,7 @@ export class AudioEngine {
     this.voiceFallback.value = null;
     this.voiceSilentFor = 0;
     this.micSource.connect(this.trim).connect(this.chain.input);
+    if (this.loopWatch) this.trim.connect(this.loopWatch, 0, 1); // the loop watch hears the microphone again (leaveMic drops every connection of `trim`)
     // The microphone itself, before the leveller and the chain, into the recorder's second input: the dry original (15 Dec).
     if (this.recorder) this.micSource.connect(this.recorder.node, 0, 1);
     this.startLeveller();

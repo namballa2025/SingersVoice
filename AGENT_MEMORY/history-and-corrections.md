@@ -2,6 +2,42 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026, 03:49 — the first recording on the new build: the page sure of headphones, the owner on speakers (PPDTrial_11.mp4)
+- The owner: "lots of bugs you can notice now, what all settings I tried, please inspect every element and fix it".
+- What the file showed (158 s, the new build: Cancel beside Finish, the "Listening on" row): the stage's chip read
+  **headphones** and Hear myself was ON while the owner listened on speakers — the speakers mode never came on (the
+  name of their Windows default output, a HyperX QuadCast's jack, has none of the headphone words, or the chip had been
+  tapped) — so the voice went out of the speakers back into the microphone into the speakers: from 71 s to the end a
+  broadband roar pinned at −1.5 dBFS (the ears' limiter's ceiling). Everything else in the file follows from that one
+  thing: "Noisy microphone (HyperX QuadCast (03f0:0491): hiss at −43 dB)" (the room's music and the roar learnt as the
+  floor), "Phone-call microphone (HyperX QuadCast): thin sound, half a second behind" with "Use this device's
+  microphone" (the bandwidth measure read the roar — nothing over 11 kHz against the mids — as a narrowband line, and
+  fitted the chain to a phone call), the suppressor learning the music before the first voice and in every break and
+  shaving the singer by 4 dB where their harmonics met (the documented trade-off; the speakers mode is its cure), and
+  the Sound sheet's "17 ms is the app" (a tuning preset's pitch stage holds the voice by 11 ms — right, and unexplained
+  on the sheet).
+- Done (`audio-modes.md` "16 Dec 2026, later"): the speakers HEARD, not guessed — the count-in's clicks back out of the
+  speakers within a device's round trip (`sync.ts clicksBack`, `CLICKS_HEARD`) and the track found in the microphone
+  at one steady lag (`worklets/loop-watch.js`, `engine.loopWatch`), either latching the speakers mode for the session
+  (`listening.ts speakersHeard`: Hear myself off, echo cancellation on, the chip "speakers · heard", a toast once; the
+  chip tapped to headphones drops it and asks the loop watch for more before it says so again); a microphone wired to the
+  computer by its name (a USB "(vid:pid)", "USB", "Built-in") is never called a phone line (`platform.ts wiredMicByName`);
+  the Noisy microphone chip says "your speakers are in the microphone" when they are; the delay note names the pitch
+  correction's share ("17 ms is the app (11 ms of it the pitch correction of this preset)"). NOT done: the suppressor
+  learning the room's music in long breaks (the 4 dB shave) — a cut that learnt a periodic sound only when it was one
+  steady tone read 0.0 dB in the gate's music test and lost the audio lab's §0d (the 15 Dec whine under a louder hiss
+  is periodic and never steady by the tone rule: nothing learnt at all, the whine 20 dB short); reverted. With the
+  speakers heard, echo cancellation keeps the music out, which is the cure.
+- Corrections during the work: a first loop watch read the whole band at 4 kHz and a singer on headphones singing IN
+  TUNE with the track's melody correlated 0.3 at a steady lag (the same note is the same waveform while the two hold a
+  phase) — indistinguishable from the leak under a voice; a second cut read only 2.5 kHz and up (two voices never hold
+  a phase there) and a dark synthetic track had nothing to read; the third reads both — the whole band for the lag,
+  the top of the band at that lag to confirm it, with fewer reports needed when confirmed; the correlation normalized
+  by the energy really under each lag's window (a track in bursts read 0.2 by chance against an average). The gate's
+  steady-tone-only learning (above): reverted after the audio lab. The clicks:
+  the count-along's `lengthMs` first measured from the onset and read 0 (the onset sits under the peak − 10 dB) — from
+  the peak now. The e2e's counting words are 250 ms long and never clicks.
+
 ## 16 Dec 2026, 02:53 — "deploy to singersvoice.com for now": the Cloudflare side done by the workflow
 - The owner: "can we deploy to singersvoice.com actual domain for now and deploy? Lets not go the route of
   namballa2025.github.io/SingersVoice/". The Cloudflare job of Deploy web had been skipped on every push since 11 Dec

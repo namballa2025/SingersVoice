@@ -345,7 +345,11 @@ file (frame by frame, through the Performances player):
   cancellation and Hear myself is off and out of reach though the setting is on; the stage's chip tapped ("headphones")
   captures it again without, Hear myself comes back, the choice is kept; the stage's Sound sheet opens with the track you
   hear and your voice in your ears and carries no recording balance (that sits on the review); the track-you-hear
-  stepper goes from its 85 % start to 0 dB in one tap.
+  stepper goes from its 85 % start to 0 dB in one tap. 16 Dec, later: during that take the loop watch
+  (`__svEngine.loopReport`) hears nothing of the speakers in the fake microphone (correlation under 0.2, the chip never
+  "heard"); the count-in sung through and the counting browser's words (section 8) are a person's, never clicks back out
+  of speakers — the positive cases (clicks back at 28 ms, the track back at 60 ms under a voice, a singer in tune never
+  confirmed) are the unit tests' (`loopWatchWorklet.test.ts`).
 - **The two listening modes on the stage**: with *Hear myself* on, the monitor's rider (PERFORMER MODE,
   `__svEngine.monitorOutDb`) is read beside the mix bus's voice meter (PUBLISH MODE, `__svShow.mixLevels()`)
   while the fake microphone sings — the ears within 3 dB of −15 (K-weighted), the bus's voice −13…−7 dBFS RMS
