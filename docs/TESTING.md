@@ -367,7 +367,7 @@ file (frame by frame, through the Performances player):
   microphone sings at −41 dBFS; the leveller's trim climbs from 0 to +18 dB and more within the first lines, the mix
   bus's voice sits at −16…−6 dBFS RMS all the same, the trim is remembered for the microphone (`sv.audio.trim`) and the
   next opening of it starts at the remembered figure; 16 Dec 13:33: once the trim has sat at its top (+24) through eight
-  seconds of singing the stage says the microphone is quiet (`[data-quiet-mic]`: lifting it +24 dB, as far as it goes). WebKit's capture ring (`inputBacklogMs`, `resyncInput`) is inert
+  seconds of singing the stage says the microphone is quiet (`[data-quiet-mic]`: lifting it +24 dB, as far as it goes). The session log carries the camera's attached / played, the mix's loudest moment between snapshots and what opened the gate (16 Dec 15:48). WebKit's capture ring (`inputBacklogMs`, `resyncInput`) is inert
   on Chromium: backlog 0, no re-sync, the take's record 0 — the WebKit behaviour itself cannot be tested here. The
   session log (`lib/debugLog.ts`): written to the device's Debug store at the end of the cancelled take, named
   `trial_<build>_<date>_<time>`, with the take's start, the latency record, the engine's snapshots, the loop watch's

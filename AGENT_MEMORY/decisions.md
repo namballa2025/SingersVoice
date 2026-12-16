@@ -36,13 +36,14 @@ Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subj
   Debug folder of the Drive the singer linked (or the device's store), never the service — the owner tests on their
   own devices and the file link on the Admin's Debug page is what they send; nothing of other singers' sessions is
   gathered anywhere.
-- **16 Dec (04:11) — WebKit's microphone is anchored anew by a pause, not by a second capture** (`engine.resyncInput`):
-  Safari's capture ring never catches up after a stall (WebKit source: `provideInput` reads one quantum per quantum
-  and `AudioSampleDataSource` re-anchors only outside the ring), so the owner's iPhone heard its own voice half a
-  second late. A second getUserMedia would end the camera on iOS (one capture per page); a 1.3 s suspension of the
-  context with the capture running on takes the read past the one-second ring and Safari starts again at the newest
-  audio. Done before every take and 3 s after the microphone opens, only when the measured backlog is 40 ms and more,
-  never mid-song. Not measurable here; the take's record carries the figures.
+- **16 Dec (15:48) — WebKit's microphone is anchored anew by a fresh source node, never by a pause** (`engine.resyncInput`):
+  the 04:11 cure — the context suspended 1.3 s so the read would fall past the one-second ring — made the owner's
+  iPhone a full second late (half a second before it): a pause fills the ring, and on resume Safari reads it from the
+  oldest sample. A new `MediaStreamAudioSourceNode` on the same track is a new provider with an empty ring (no second
+  getUserMedia — that would end the camera on iOS); connected under the chain, the leveller and the dry recorder before
+  the old node is let go, as the echo-cancellation swap does. Before every take always (the ring's fill is invisible from
+  the page; the stalls of the audio thread, `inputBacklogMs`, are only part of it), 3 s after the microphone opens when
+  the backlog is 40 ms and more; never mid-song. Not measurable here; the owner's next iPhone log says.
 - **16 Dec (04:11) — the leveller reaches a phone's quiet microphone, on WebKit only** (`levelReach` 'phone':
   `LEVEL_SINGING_PHONE` −48 dBFS raw, `LEVEL_MAX_DB_PHONE` +24; 'desk' elsewhere stays at −34 / +12; a climb on every
   reading while far under on both; the trim remembered per microphone): Safari without echo cancellation gives a

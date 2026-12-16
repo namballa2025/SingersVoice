@@ -353,7 +353,12 @@ presents the same bytes over and over, which looked alive to every other API and
 measurement clock's fifteen seconds (the owner's 24 Nov recording: two freezes of exactly 15 s). A
 synthetic camera feeding one unchanging picture is called frozen and restarted — the camera alone;
 its picture was a still anyway (the e2es' synthetic person carries a little sensor noise of its own
-for that reason, `tools/ci/fake-person.mjs`). `frozenBy` says which clock spoke (support / e2e). The model's measurement of the singer (head and body, to the probe
+for that reason, `tools/ci/fake-person.mjs`). `frozenBy` says which clock spoke (support / e2e). 16 Dec 15:48 (the
+owner's iPhone: the picture stuck for good after the Sound sheet mid-song): the camera's doings go to the session log
+(`onEvent` → `cam:` lines — attached, played, play refused with the browser's error, video paused, the track's mute /
+unmute / ended, health with its cause and the camera's fps, the restarts and their outcome from `capture.ts`), and the
+hidden camera `<video>` is asked to play again from every tap while the camera is not 'ok' or its video is paused
+(`kick`, a pointer-down anywhere: iOS may refuse a play outside a tap), and whenever a sheet over the stage closes. The model's measurement of the singer (head and body, to the probe
 pixel) identical across new cut-outs for `STILL_AFTER` seconds (15) stays as the fallback, which a
 real person never is (the mask's own edge moves), while a camera pointed at nobody measures
 nothing and the silhouette is never the model's word. The room (`roomStage.ts`) and the studio
@@ -1286,10 +1291,12 @@ voice's band, the voice adding 8 dB to the mids and nothing to the whole.
   20 ms pushes before the first is read, so `inputLatencyMs` takes 80 ms there — `WEBKIT_INPUT_MS` — in
   place of the context's 10; and WebKit's one-second capture ring never catches up after a stall of the
   audio thread, so the voice can sit a stall's worth behind for a whole visit: `engine.inputBacklogMs`
-  measures it as the render clock's shortfall against the wall clock, and `resyncInput()` — a 1.3 s
-  pause of the context with the capture running on, before every take and after the microphone opens,
-  when the backlog is 40 ms and more — takes the read past the ring so Safari anchors anew; the take's
-  record carries both figures.) It is now **measured** (`audio/sync.ts`): the **sync check** (Settings → Audio)
+  measures it as the render clock's shortfall against the wall clock, and `resyncInput()` — a FRESH
+  source node on the same track, its ring empty, connected under the chain before the old is let go —
+  anchors the microphone anew: before every take, always on WebKit (the ring's fill cannot be seen from
+  the page), and 3 s after the microphone opens when the backlog is 40 ms and more; the take's record
+  carries both figures. 16 Dec 15:48: the first cure, a 1.3 s pause of the context, FILLED the ring
+  instead — the owner's iPhone heard its voice a full second late, half a second before it.) It is now **measured** (`audio/sync.ts`): the **sync check** (Settings → Audio)
   sends four clicks out of the speakers and times them in the microphone's recording — the round trip
   itself — and after every Studio take the recorded voice is laid against the track at the alignment
   the figures gave and the two are cross-correlated by their envelopes (what the microphone heard of the

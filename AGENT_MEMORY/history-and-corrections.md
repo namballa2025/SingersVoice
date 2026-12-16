@@ -2,6 +2,15 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026, 15:48 — the iPhone: the voice a second late in the ears, the picture stuck after the Sound sheet
+- The owner, testing the phone (no log attached): the voice in the monitor a second late (half a second before the
+  04:11 cure); the picture stuck for good after tweaking the Sound sheet mid-song.
+- Correction of 04:11's reasoning: a 1.3 s suspension of the context does not take the read past WebKit's ring, it fills
+  the ring — the cure doubled the delay. `resyncInput` makes a fresh source node instead (an empty ring), before every
+  take on WebKit. The picture: instrumented (the camera's events in the session log) and the hidden video played again
+  from every tap and every sheet's closing; the cause on the phone is not known from here — the next iPhone log says.
+- Not done: no claim that either is fixed on the phone; said to the owner, the log asked for.
+
 ## 16 Dec 2026, 13:33 — the new build's first log: the static before the first line, the levels reset undone by Drive, the picture behind the voice, the review's bar (PPDTrial13_Both.mp4)
 - The owner: "a lot better output" — a restore point asked for (`restore/RP_Decent_16DEC` = 13ca64d); "the first 2 seconds,
   when no vocals, lot of static getting picked by the mic and doubling the noise effect"; "the video is 1-2 seconds behind";

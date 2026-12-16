@@ -743,3 +743,32 @@ with the trim pulled down found by the raw peak); `showDelay.test.ts` 5; the aud
 without the mark reset and stamped (§5d), the review's bar / keys / wheel / label (§3), the quiet-microphone chip (§9).
 **Not verifiable here**: the owner's room and microphone — the next log's `opened` counts and `mixPeak` say whether the
 intro is clean now, and the next saved file whether the picture meets the voice.
+
+## 16 Dec 2026, 15:48: the iPhone — the voice a second late in the ears; the picture stuck for good after the Sound sheet
+
+The owner (no log yet): "on mobile, I noticed singer voice audible in monitor 1 second later" (half a second at 04:11, before
+that day's cure); "while song in progress, when I tweak the audio settings screen, and back to PERFORMER MODE screen, my
+visual is stuck for ever".
+
+**Reasoned, not measured** (the iPhone is not here; the next iPhone log says):
+- The 04:11 cure for WebKit's capture ring — the context suspended 1.3 s so the read would fall past the one-second
+  ring — is the one thing that changed on the phone between half a second and a full second: a pause FILLS the ring, and
+  on resume Safari reads it from the oldest sample. Gone. `resyncInput` now makes a FRESH `MediaStreamAudioSourceNode` on
+  the same track (a new provider, an empty ring; no second getUserMedia — that ends the camera on iOS), connected under
+  the chain, the leveller's analyser and the dry recorder before the old node is let go (as the echo-cancellation swap).
+  Done before every take on WebKit, always (`Sing.tsx resyncInput(true)`: the ring's fill is invisible from the page —
+  only the audio thread's stalls are), and 3 s after the microphone opens when the backlog reads 40 ms and more.
+- The picture stuck: the frozen-camera clock and the restart exist (e2e §5b, Chromium) — on iOS the restart is the camera
+  alone (`openCameraKeepingMic`) and the hidden camera `<video>` is played again on a pause; what cannot be seen from
+  here is WHY it stops after the Sound sheet on the phone, or whether iOS refuses the `play()` outside a tap. So:
+  the camera's doings go to the session log (`LocalFeed.onEvent` → `cam:` lines: attached, played, play refused with the
+  error, video paused, track muted / unmuted / ended, health with its cause and the camera's fps, mode; `capture.ts
+  restartCamera`: restart, restarted, restartFailed), and the hidden video is asked to play again from every tap while
+  the camera is not 'ok' or its video is paused (`feed.kick('tap')`, a pointer-down anywhere — a tap is what iOS wants
+  for a play) and when any sheet over the stage closes (`kick('sheet closed')`). The strip's "Your camera froze —
+  restart it" button stands as before.
+
+**Measured**: `feedHealth.test.ts` 8 (the events; a refused play said with its error; the next tap plays it); the e2e
+§5b (the log has the freeze by its pixels, the restart, the health back) and §9 (the log carries the camera's attached /
+played, `mixPeak`, `opened`). **Not verifiable here**: both phone findings — the owner's next iPhone log (Admin → Debug)
+is what settles them: `resync` lines, `backlog`, and the `cam:` lines around the Sound sheet.

@@ -26,6 +26,44 @@ function figureMask(cx: number): Uint8ClampedArray {
 }
 
 describe('LocalFeed health', () => {
+  it('says what happens to the camera (the session log), and plays a paused hidden video again from a tap or a closed sheet — a refused play said as such (16 Dec 15:48)', async () => {
+    const feed = new LocalFeed();
+    const events: { what: string; detail?: Record<string, unknown> }[] = [];
+    feed.onEvent = (what, detail) => events.push({ what, detail });
+    const track = new FakeTrack();
+    let plays = 0;
+    let refuse = false;
+    dom.current.video.play = () => {
+      plays++;
+      if (refuse) return Promise.reject(new DOMException('play() can only be initiated by a user gesture', 'NotAllowedError'));
+      dom.current.video.paused = false;
+      return Promise.resolve();
+    };
+    feed.attach(new FakeStream([track]) as unknown as MediaStream, false);
+    await Promise.resolve();
+    const kinds = () => events.map((e) => e.what).filter((w) => w !== 'mode');
+    expect(kinds()).toEqual(['attached', 'played']);
+    expect(feed.kick('tap')).toBe(false); // playing: nothing to do
+    // The browser pauses it (iOS, an interruption): asked again at once; refused, the next tap asks again from the tap itself.
+    refuse = true;
+    dom.current.video.paused = true;
+    (dom.current.video.onpause as () => void)();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(kinds().slice(2)).toEqual(['video paused', 'play refused']);
+    expect(String(events.find((e) => e.what === 'play refused')!.detail?.error)).toMatch(/NotAllowedError/);
+    refuse = false;
+    expect(feed.kick('tap')).toBe(true);
+    await Promise.resolve();
+    expect(kinds().slice(4)).toEqual(['kick', 'played']);
+    expect(dom.current.video.paused).toBe(false);
+    expect(plays).toBe(3);
+    track.fire('mute');
+    expect(kinds().slice(6)).toEqual(['track muted', 'health']);
+    expect(events.find((e) => e.what === 'health')!.detail?.health).toBe('muted');
+    feed.dispose();
+  });
+
   it('reports the track muted and ended, and back to ok', () => {
     const feed = new LocalFeed();
     const seen: FeedHealth[] = [];

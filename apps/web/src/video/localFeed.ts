@@ -145,6 +145,8 @@ export class LocalFeed {
   /** Which clock called the camera frozen the last time: its frames stopped, its pixels stood still, or the model's measurement did (support / e2e). */
   frozenBy: 'frames' | 'pixels' | 'measure' | '' = '';
   onHealth: ((h: FeedHealth) => void) | null = null;
+  /** What happens to the camera, for the session log (16 Dec 15:48 — the owner's iPhone: the picture stuck for good after the Sound sheet): health, the track's events, the hidden video's pauses and refused plays, the restarts. */
+  onEvent: ((what: string, detail?: Record<string, unknown>) => void) | null = null;
   private healthTimer: ReturnType<typeof setInterval> | undefined;
   private watched: MediaStreamTrack | null = null;
   /** Bumped by every watch()/unwatch(): a frame callback from an earlier camera steps aside. */
@@ -231,10 +233,19 @@ export class LocalFeed {
     // paused camera means a frozen cut-out for everyone else.
     if (!this.video.isConnected) document.body.appendChild(this.video);
     this.video.onpause = () => {
-      if (this.stream && this.video.srcObject) void this.video.play().catch(() => undefined);
+      if (!this.stream || !this.video.srcObject) return;
+      this.onEvent?.('video paused', { health: this.health, track: this.watched?.readyState, muted: this.watched?.muted });
+      this.video.play().then(
+        () => this.onEvent?.('played', { reason: 'pause' }),
+        (e: unknown) => this.onEvent?.('play refused', { reason: 'pause', error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) }),
+      );
     };
     this.video.srcObject = stream;
-    void this.video.play().catch(() => undefined);
+    this.onEvent?.('attached', { track: stream.getVideoTracks()[0]?.label ?? '', useModel, worker: this.workerOn });
+    this.video.play().then(
+      () => this.onEvent?.('played', { reason: 'attach' }),
+      (e: unknown) => this.onEvent?.('play refused', { reason: 'attach', error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) }),
+    );
     if (this.workerOn) this.startWorker(stream, useModel);
     else this.startOnPage(useModel);
   }
@@ -242,6 +253,7 @@ export class LocalFeed {
   private setMode(m: SegmenterMode): void {
     if (this.mode === m) return;
     this.mode = m;
+    this.onEvent?.('mode', { mode: m });
     this.onMode?.(m);
   }
 
@@ -396,12 +408,28 @@ export class LocalFeed {
   private setHealth(h: FeedHealth): void {
     if (this.health === h) return;
     this.health = h;
+    this.onEvent?.('health', { health: h, by: h === 'frozen' ? this.frozenBy : undefined, fps: this.cameraFps, paused: this.video.paused, track: this.watched?.readyState, muted: this.watched?.muted });
     this.onHealth?.(h);
   }
 
-  private readonly onTrackMute = () => this.setHealth('muted');
-  private readonly onTrackUnmute = () => this.setHealth('ok');
-  private readonly onTrackEnded = () => this.setHealth('ended');
+  /**
+   * The hidden camera video played again (16 Dec 15:48): a browser that paused it — iOS pauses media on an interruption of
+   * its audio session and may refuse `play()` outside a tap — is asked once more, from a tap when there is one (the stage
+   * calls this on every pointer-down while the camera is not 'ok', and when a sheet closes). Returns whether a play was asked.
+   */
+  kick(reason: string): boolean {
+    if (!this.stream || !this.video.srcObject || !this.video.paused) return false;
+    this.onEvent?.('kick', { reason, health: this.health });
+    this.video.play().then(
+      () => this.onEvent?.('played', { reason }),
+      (e: unknown) => this.onEvent?.('play refused', { reason, error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) }),
+    );
+    return true;
+  }
+
+  private readonly onTrackMute = () => (this.onEvent?.('track muted'), this.setHealth('muted'));
+  private readonly onTrackUnmute = () => (this.onEvent?.('track unmuted'), this.setHealth('ok'));
+  private readonly onTrackEnded = () => (this.onEvent?.('track ended'), this.setHealth('ended'));
 
   private readonly onVisibility = () => {
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') this.visibleSince = performance.now();

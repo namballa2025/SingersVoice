@@ -14,6 +14,7 @@
  * song (nothing is recorded per song on any device).
  */
 import { meetIsOpen, participantMedia, SLOT_COLORS, type Meet, type Participant, type PerformanceChapter, type PerformanceSinger, type SingerSlot } from '@singersvoice/protocol';
+import { debugLog } from '../../lib/debugLog.ts';
 import { effect } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AudioEngine } from '../../audio/engine.ts';
@@ -272,8 +273,16 @@ export function useRoomStage(session: MeetSession, meet: Meet, you: Participant,
       autoRestartAt.current = Date.now();
       void restartCamera();
     };
+    // The camera's doings in the session log, and a tap while it is not well plays its hidden video again (16 Dec 15:48; Sing.tsx the same).
+    feed.onEvent = (what, detail) => debugLog.log('cam', { what, ...(detail ?? {}) });
+    const onTap = () => {
+      if (feed.health !== 'ok' || feed.video.paused) feed.kick('tap');
+    };
+    document.addEventListener('pointerdown', onTap, true);
     return () => {
       feed.onHealth = null;
+      feed.onEvent = null;
+      document.removeEventListener('pointerdown', onTap, true);
     };
   }, [onStage, camOn]);
 

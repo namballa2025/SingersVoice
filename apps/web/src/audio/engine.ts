@@ -45,11 +45,16 @@ const LEVEL_MAX_DB_PHONE = 24; // 16 Dec: a phone's headset microphone can need 
 const LEVEL_MIN_DB = -6;
 const LEVEL_FAR_DB = 12; // under the quiet line by this and more, the trim climbs on every reading instead of every third
 const TRIM_KEY = 'sv.audio.trim';
-/** WebKit (Safari, every browser on iOS) hands the microphone to Web Audio through a ring that never catches up (`inputBacklogMs`). */
+/**
+ * WebKit (Safari, every browser on iOS) hands the microphone to Web Audio through a ring that never catches up
+ * (`inputBacklogMs`). 16 Dec 15:48: the first cure — the context suspended 1.3 s so the ring would overflow and start
+ * again at the newest audio — made it WORSE on the owner's iPhone (their voice a full second late in their ears, half
+ * a second before): the ring is a second long and a pause fills it; on resume Safari reads it from the oldest sample.
+ * The cure now is a fresh source node (`resyncInput`): a new node on the same track is a new ring, empty.
+ */
 const WEBKIT_INPUT_RING = isIOS || isSafari;
 /** The microphone is anchored anew when it runs this far behind (ms), by a pause this long (s): longer than WebKit's one-second ring. */
 export const INPUT_RESYNC_MS = 40;
-export const INPUT_RESYNC_S = 1.3;
 /** WebKit's microphone-to-graph delay when the track gives no figure (ms): 20 ms pushes, three held before the first read (`inputLatencyMs`). */
 export const WEBKIT_INPUT_MS = 80;
 /** The voice watch: the processed voice under this RMS (−80 dBFS) while the raw microphone peaks over LEVEL_SINGING is silence… */
@@ -446,24 +451,29 @@ export class AudioEngine {
   private resyncing: Promise<boolean> | null = null;
 
   /**
-   * The microphone anchored anew on WebKit when it has fallen behind (`inputBacklogMs` ≥ INPUT_RESYNC_MS): a pause of
-   * INPUT_RESYNC_S with the capture running on, then on again — before a take (Sing.tsx: before its clock is read) and
-   * a few seconds after the microphone opens. Returns whether a re-sync was done. Nothing on other browsers.
+   * The microphone anchored anew on WebKit (16 Dec 15:48): a FRESH source node on the same track — a new ring, empty, so
+   * the next pull is the newest audio — connected under the chain, the leveller and the dry recorder before the old
+   * node is let go (as the echo-cancellation swap does it). Before a take (Sing.tsx: before its clock is read, always on
+   * WebKit — the ring's fill cannot be seen from here, only the audio thread's stalls can) and a few seconds after the
+   * microphone opens when it has measurably fallen behind (`inputBacklogMs` ≥ INPUT_RESYNC_MS); never mid-song (a gap
+   * would be in the take). Returns whether it was done. Nothing on other browsers. (The first cure, 16 Dec 04:11 —
+   * the context suspended 1.3 s — filled the ring instead: a full second of delay on the owner's iPhone.)
    */
   resyncInput(force = false): Promise<boolean> {
     if (this.resyncing) return this.resyncing;
     this.resyncing = (async () => {
       try {
-        if (!WEBKIT_INPUT_RING || !this.micSource || this.ctx.state !== 'running') return false;
-        if (this.player?.playing || this.recorder?.recording || this.countInRec) return false; // never mid-song: a pause would be in the take
+        if (!WEBKIT_INPUT_RING || !this.micSource || !this.micStream || this.ctx.state !== 'running') return false;
+        if (this.player?.playing || this.recorder?.recording || this.countInRec) return false; // never mid-song
         if (!force && this.inputBacklogMs < INPUT_RESYNC_MS) return false;
         const before = this.inputBacklogMs;
-        await this.ctx.suspend();
-        await new Promise<void>((r) => setTimeout(r, INPUT_RESYNC_S * 1000));
-        // (resume is allowed without a gesture while the page captures audio — WebKit's own rule; a resume that does not
-        // come back within 3 s is asked again and not waited for: the stage goes on)
-        await Promise.race([this.ctx.resume(), new Promise<void>((r) => setTimeout(r, 3000))]);
-        if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => undefined);
+        const old = this.micSource;
+        const fresh = this.ctx.createMediaStreamSource(this.micStream);
+        fresh.connect(this.trim);
+        if (this.levelAnalyser) fresh.connect(this.levelAnalyser);
+        if (this.recorder) fresh.connect(this.recorder.node, 0, 1);
+        old.disconnect();
+        this.micSource = fresh;
         this.inputSince = { wall: performance.now(), ctx: this.ctx.currentTime };
         this.inputBacklog.value = 0;
         this.inputResyncs.value = { count: this.inputResyncs.value.count + 1, lastBeforeMs: before };

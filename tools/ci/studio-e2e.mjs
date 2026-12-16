@@ -850,6 +850,10 @@ try {
     check(after.gums === before.gum + 1 && after.gum.video && !after.gum.audio, `the restart was one video-only capture (${after.gums - before.gum} capture${after.gums - before.gum === 1 ? '' : 's'}, the last ${after.gum && after.gum.video ? 'video' : ''}${after.gum && after.gum.audio ? '+audio' : ''}): the microphone was never touched`);
     check(after.micOpen && after.recording && after.playing && after.ctxState === 'running', `the voice and the song went on through it: the microphone open, the recorder recording, the song playing, the audio context ${after.ctxState}`);
     check(after.frame > before.frame && after.health === 'ok', `the picture flows again after the restart (${after.frame - before.frame} frames since; ${after.line})`);
+    // The session log tells the story (16 Dec 15:48): the freeze, the restart, the fresh camera attached and playing, the health back.
+    const camLog = await pg.evaluate(() => window.__svDebugLog.text());
+    const camEvents = (camLog.match(/cam: \{[^\n]*/g) || []).map((l) => l.slice(0, 90));
+    check(/cam: \{"what":"attached"/.test(camLog) && /cam: \{"what":"played"/.test(camLog) && /cam: \{"what":"health","health":"frozen","by":"pixels"/.test(camLog) && /cam: \{"restart":true/.test(camLog) && /cam: \{"restarted":true/.test(camLog) && /cam: \{"what":"health","health":"ok"/.test(camLog), `…and the session log has the camera attached and playing, the freeze (by its pixels), the restart and the health back: ${camEvents.slice(-6).join(' | ')}`);
     await pg.evaluate(() => clearInterval(window.__svFrozen.timer));
     await pg.getByRole('button', { name: 'Finish' }).click();
     await pg.locator('[data-review]').waitFor({ timeout: 60000 });
@@ -1191,6 +1195,7 @@ try {
     const has = (re) => Boolean(logged && re.test(logged.text));
     check(logged !== null && /^debug:trial_[0-9a-z]+_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/.test(logged.key), `the session log written to the device's Debug store at the end of the take: ${logged?.key} (${logged?.state?.lines} lines; ${logged?.logs} visits' logs in the store)`);
     check(has(/take: \{"start":true/) && has(/latency: \{"userAgent"/) && has(/snap: \{"t":/) && has(/loop: \{"corr"/) && has(/trim: /) && has(/toast: ok: Take cancelled/) && has(/listening: /), `…with the take's start, the latency record, the engine's snapshots, the loop watch's reports, the trim, the toasts and the listening state in it`);
+    check(has(/"mixPeak":\{"track":-?\d+,"me":-?\d+\}/) && has(/"opened":\{"voiced":\d+/), `…and (16 Dec 15:48) the mix's loudest moment between snapshots and what opened the gate`);
     check(logged !== null && logged.state.name === logged.key.replace(/^debug:/, ''), `…and this visit's log is the file it names (${logged?.state?.name})`);
     check(errs3.length === 0, `the quiet microphone's browser: no page errors (${errs3.join(' | ')})`);
     await browser3.close();

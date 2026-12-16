@@ -319,10 +319,24 @@ export function Sing(props: { id?: string; joinId?: string }) {
       autoRestartAt.current = Date.now();
       void restartCam();
     };
+    // The camera's doings in the session log (16 Dec 15:48: the owner's iPhone picture stuck for good after the Sound sheet).
+    feed.onEvent = (what, detail) => debugLog.log('cam', { what, ...(detail ?? {}) });
+    // A tap anywhere while the camera is not well plays its hidden video again from that tap (iOS refuses a play outside one).
+    const onTap = () => {
+      if (feed.health !== 'ok' || feed.video.paused) feed.kick('tap');
+    };
+    document.addEventListener('pointerdown', onTap, true);
     return () => {
       feed.onHealth = null;
+      feed.onEvent = null;
+      document.removeEventListener('pointerdown', onTap, true);
     };
   }, []);
+  // A sheet closed over the stage (16 Dec 15:48): the camera's hidden video asked to play again if it was paused meanwhile.
+  const anySheet = fxOpen || tvOpen || setupOpen || bgOpen;
+  useEffect(() => {
+    if (!anySheet) feed.kick('sheet closed');
+  }, [anySheet]);
   useEffect(() => {
     feed.onMode = (m) => setBlend(m);
     feed.onNote = (n) => setCamNote(n);
@@ -421,10 +435,11 @@ export function Sing(props: { id?: string; joinId?: string }) {
       player.setKeyShift(join ? 0 : audio.keyShift);
       await layers?.ready();
       await keepAwake(true);
-      // WebKit (16 Dec, the owner's iPhone): the microphone anchored anew when Safari's capture ring has fallen behind
-      // (a stall since it opened — the song decoding, the camera), before the take's clock is read: the voice in the
-      // ears and in the recording at the device's real delay, not half a second late. A 1.3 s pause only when needed.
-      await engine.resyncInput();
+      // WebKit (16 Dec, the owner's iPhone): the microphone anchored anew before the take's clock is read — a fresh
+      // source node, its ring empty (15:48: always, since the ring's fill cannot be seen from here; a 1.3 s pause of
+      // the context, the first cure, filled the ring instead) — so the voice in the ears and in the recording is at the
+      // device's real delay, not half a second late.
+      await engine.resyncInput(true);
 
       debugLog.log('latency', engine.latencyReport());
       // The count-in (10 Dec): three clicks in the ears, 1.2 s apart, the singer counting with them — the round trip

@@ -13,6 +13,7 @@
 import { micConstraints, type AudioEngine } from '../audio/engine.ts';
 import { isIOS } from '../lib/platform.ts';
 import { aecOn, monitorOn, refreshOutputGuess } from '../lib/listening.ts';
+import { debugLog } from '../lib/debugLog.ts';
 import { appSettings, audioSettings } from '../state/settings.ts';
 import type { Camera } from './camera.ts';
 import { cameraSize } from './enhance.ts';
@@ -141,6 +142,15 @@ export async function openCameraKeepingMic(engine: AudioEngine | null, camera: C
  * (`closeCamera`) and opened (`openCameraKeepingMic`).
  */
 export async function restartCamera(engine: AudioEngine | null, camera: Camera): Promise<void> {
+  debugLog.log('cam', { restart: true, ios: isIOS, micOpen: engine?.micOpen.value ?? false });
   closeCamera(engine, camera);
-  if (appSettings.peek().cameraOn) await openCameraKeepingMic(engine, camera);
+  if (appSettings.peek().cameraOn) {
+    try {
+      await openCameraKeepingMic(engine, camera);
+      debugLog.log('cam', { restarted: true, label: camera.deviceLabel.value, micOpen: engine?.micOpen.value ?? false });
+    } catch (e) {
+      debugLog.log('cam', { restartFailed: e instanceof Error ? `${e.name}: ${e.message}` : String(e) });
+      throw e;
+    }
+  }
 }
