@@ -149,6 +149,9 @@ export interface LatencyReport {
   /** The audio thread's quantum (frames) and the recorder's chunk (frames). */
   quantumFrames: number;
   chunkFrames: number;
+  /** WebKit's microphone ring (16 Dec): how far behind the microphone ran when the take began (ms; 0 elsewhere), and how many times it was anchored anew this session. */
+  inputBacklogMs?: number;
+  inputResyncs?: number;
   /** The microphone as captured: its settings as the browser applied them. */
   input: { label: string; echoCancellation: boolean | null; noiseSuppression: boolean | null; autoGainControl: boolean | null; channels: number | null; sampleRate: number | null } | null;
 }

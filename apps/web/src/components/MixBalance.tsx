@@ -204,9 +204,11 @@ export function EarsDelayNote(props: { engine: AudioEngine | null }) {
   const total = chain + device;
   const measured = e.measuredDeviceMs !== null;
   const tune = Math.round(e.pitchDelayMs); // a tuning preset holds the voice by a few periods on top (16 Dec: "17 ms is the app" explained)
+  const behind = e.inputBacklog.value; // WebKit's capture ring fallen behind (16 Dec): put right at the next take
   return (
-    <p class="small muted" data-ears-delay={`${total}:${chain}:${device}:${measured ? 'measured' : 'reported'}`}>
+    <p class="small muted" data-ears-delay={`${total}:${chain}:${device}:${measured ? 'measured' : 'reported'}`} data-input-behind={behind}>
       You hear yourself about {total} ms after you sing: {chain} ms is the app{tune > 0 ? ` (${tune} ms of it the pitch correction of this preset)` : ''}, {device} ms is this device ({measured ? 'measured' : "the browser's figure"}). Wired headphones are the quickest; Bluetooth adds 100–200 ms of its own.
+      {behind >= 40 && ` Right now the microphone is also running ${behind} ms behind (Safari's capture fell behind at a stall) — put right when you start a take.`}
     </p>
   );
 }

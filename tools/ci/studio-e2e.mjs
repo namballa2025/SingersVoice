@@ -997,6 +997,89 @@ try {
     await browser2.close();
   }
 
+  // ======== 9. A quiet microphone (16 Dec — the owner's iPhone with a wired headset: Safari without echo cancellation
+  //              gives a voice 20–30 dB under a desk microphone's): a third browser whose fake microphone sings at
+  //              −40 dBFS. The leveller brings it up within the first lines (+18 dB and more within 12 s; the mix
+  //              bus's voice at its level all the same), the trim is remembered for the microphone, and the next take
+  //              on it starts there. ========
+  {
+    const quiet = path.join(work, 'fake-quiet.wav');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `aevalsrc='0.004*(0.7+0.3*sin(2*PI*0.7*t))*between(mod(t,12),0.5,9)*(${vib(1)}+0.5*${vib(2)}+0.33*${vib(3)}+0.25*${vib(4)}+0.2*${vib(5)})':s=48000:d=12`, '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', quiet]);
+    const browser3 = await pw.chromium.launch({ args: ['--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${clip}`, `--use-file-for-fake-audio-capture=${quiet}`, '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+    const ctx3 = await browser3.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['microphone', 'camera'], deviceScaleFactor: 1 });
+    ctx3.setDefaultTimeout(60000);
+    await ctx3.addInitScript(() => {
+      const md = navigator.mediaDevices;
+      const gum = md.getUserMedia.bind(md);
+      window.__gum = [];
+      md.getUserMedia = async (c) => {
+        window.__gum.push({ audio: Boolean(c && c.audio), video: Boolean(c && c.video), at: Date.now() });
+        return gum(c);
+      };
+    });
+    const pq = await ctx3.newPage();
+    const errs3 = [];
+    pq.on('pageerror', (e) => errs3.push(String(e)));
+    pq.on('dialog', (d) => void d.accept());
+    await pq.goto(url('/'), { waitUntil: 'networkidle' });
+    await pq.evaluate(() => {
+      localStorage.setItem('sv.mode', 'device');
+      localStorage.setItem('sv.profile', JSON.stringify({ sub: 'dana', name: 'dana', email: 'dana@dev.local', picture: '', mode: 'device' }));
+      localStorage.setItem('sv.settings.app', JSON.stringify({ onboarded: true, countIn: false, cameraOn: false, socialOffer: false, output: 'headphones' }));
+      localStorage.removeItem('sv.audio.trim');
+    });
+    const dana = { ctx: ctx3, page: pq, name: 'dana' };
+    const trackId3 = await importSong(dana);
+    await pq.goto(url(`/studio/sing/${trackId3}`), { waitUntil: 'networkidle' });
+    await pq.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 60000 });
+    await pq.getByRole('button', { name: 'Start singing' }).click();
+    // The 'phone' reach (−48 dBFS counts as singing, +24 dB at most) is WebKit's by platform; this Chromium is told to use it.
+    const reach = await until(async () => pq.evaluate(() => (window.__svEngine ? ((window.__svEngine.levelReach.value = 'phone'), window.__svEngine.levelReach.value) : null)), 20000);
+    await pq.locator('button', { hasText: 'Finish' }).waitFor({ timeout: 30000 });
+    const trimAtStart = await pq.evaluate(() => window.__svEngine.inputTrimDb.value);
+    check(reach === 'phone', `the leveller at the 'phone' reach for this browser (${reach}; 'desk' by platform here, WebKit's by default)`);
+    const levelled = await until(async () => {
+      const r = await pq.evaluate(() => ({ trim: window.__svEngine.inputTrimDb.value, raw: window.__svEngine.inputInfo.value?.label ?? '', me: window.__svShow && window.__svShow.mixLevels() ? window.__svShow.mixLevels().vocals.me ?? null : null, remembered: localStorage.getItem('sv.audio.trim') }));
+      return r.trim >= 18 ? r : null;
+    }, 14000);
+    check(trimAtStart === 0 && levelled !== null, `a −40 dBFS microphone: the leveller's trim starts at ${trimAtStart} dB and climbs to +${levelled?.trim} dB within the first lines (every reading while far under the line; +24 at most)`);
+    // The mix bus's voice meter, read every 300 ms for nine seconds (the fake voice sings 8.5 s of every 12): its loudest reading.
+    let loudest = -200;
+    let trimNow = 0;
+    for (const t0 = Date.now(); Date.now() - t0 < 9000; ) {
+      const m = await pq.evaluate(() => ({ trim: window.__svEngine.inputTrimDb.value, me: window.__svShow && window.__svShow.mixLevels() ? window.__svShow.mixLevels().vocals.me ?? null : null }));
+      if (m.me !== null && m.me > loudest) loudest = m.me;
+      trimNow = m.trim;
+      await wait(300);
+    }
+    check(loudest >= -16 && loudest <= -6, `…and the mix bus holds that voice at ${loudest.toFixed(1)} dBFS RMS when sung (−16…−6: at its level all the same, the trim at +${trimNow})`);
+    const rememberedTrim = JSON.parse((await pq.evaluate(() => localStorage.getItem('sv.audio.trim'))) || 'null');
+    check(rememberedTrim !== null && rememberedTrim.db >= 18 && typeof rememberedTrim.input === 'string', `…the trim remembered for the microphone: ${JSON.stringify(rememberedTrim)}`);
+    await pq.locator('[data-cancel-take]').click();
+    await pq.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
+    // The next take on the same microphone starts at the remembered trim, before any climb: the trim read the moment
+    // the microphone is open again (the page's engine is set at Start; a climb from 0 would show 0–2 dB this soon).
+    await pq.goto(url(`/studio/sing/${trackId3}`), { waitUntil: 'networkidle' });
+    await pq.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 60000 });
+    await pq.getByRole('button', { name: 'Start singing' }).click();
+    let startsAt = null;
+    for (const t0 = Date.now(); Date.now() - t0 < 20000 && startsAt === null; ) {
+      startsAt = await pq.evaluate(() => {
+        if (!window.__svEngine) return null;
+        window.__svEngine.levelReach.value = 'phone'; // (a fresh engine on this page: the reach again, before the microphone opens)
+        return window.__svEngine.micOpen.value ? window.__svEngine.inputTrimDb.value : null;
+      });
+      if (startsAt === null) await wait(50);
+    }
+    check(startsAt !== null && startsAt >= 18, `the next opening of that microphone starts at the remembered +${startsAt} dB (no climb to sit through)`);
+    await pq.locator('button', { hasText: 'Finish' }).waitFor({ timeout: 30000 });
+    // WebKit's microphone ring (16 Dec, the iPhone): nothing of it on this browser — no backlog read, no re-sync done, the latency record saying 0.
+    const ring = await pq.evaluate(async () => ({ backlog: window.__svEngine.inputBacklogMs, resynced: await window.__svEngine.resyncInput(), report: window.__svEngine.latencyReport().inputBacklogMs, resyncs: window.__svEngine.latencyReport().inputResyncs, state: window.__svEngine.ctx.state }));
+    check(ring.backlog === 0 && ring.resynced === false && ring.report === 0 && ring.resyncs === 0 && ring.state === 'running', `the microphone's backlog (WebKit's ring) is nothing here: ${JSON.stringify(ring)}`);
+    check(errs3.length === 0, `the quiet microphone's browser: no page errors (${errs3.join(' | ')})`);
+    await browser3.close();
+  }
+
   const bPerms = await blocked.page.evaluate(() => [...document.querySelectorAll('[data-permission]')].map((e) => `${e.dataset.permission}:${e.dataset.permissionState}`));
   check(bPerms.includes('camera:denied') && bPerms.includes('microphone:granted'), `Settings shows the blocked camera and the way back: ${bPerms.join(', ')}`);
   await blocked.ctx.close();

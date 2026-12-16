@@ -89,7 +89,9 @@ The Track / Vocal volume controls (PUBLISH MODE) start at **0 / 0** (`MIX_TRACK_
 the old mix work against the new one.
 
 The vocal chain's own rider (`voxforge.ts` `RIDER_TARGET_DB`) leaves the voice at −16 dBFS RMS; the engine's input
-leveller keeps raw mic peaks between −18 and −6 dBFS (trim −6…+12 dB) — and raises the trim only when the gate has heard
+leveller keeps raw mic peaks between −18 and −6 dBFS (trim −6…+12 dB; 16 Dec: on WebKit the 'phone' reach — the
+"singing" line −48 dBFS raw instead of −34, +24 dB at most — a climb on every reading while 12 dB and more under, the
+trim remembered per microphone in `sv.audio.trim`; the owner's iPhone with a wired headset) — and raises the trim only when the gate has heard
 a voice within the last two seconds (15 Dec: a loud microphone's hiss peaks over the "singing" line too, and was lifted
 to +12 dB as quiet singing). All 16 presets are level-matched: a −15 dBFS
 voice leaves each within 0.6 dB of the others (−16.2…−16.8 dBFS), so a preset tap changes colour, never level.
@@ -530,3 +532,52 @@ makeup so the preset stays within the ±2.5 dB band. `applyPreset` keeps the sin
 "Preview my voice" opens the mic through the real chain and a mix bus's rider (PUBLISH MODE: the voice as the
 recording gets it) into the ears (the engine's PERFORMER-MODE monitor is muted meanwhile — `muteMonitor`); every preset tap and tweak applies in place, nothing restarts. "Save my sound"
 writes `audio_plugin_settings.json` and `app_settings.json` to the Config folder now (`saveSettingsNow`).
+
+## 16 Dec 2026, 04:11: the iPhone — the vocal 25 % quiet, the voice half a second late in the ears (Safari, a wired headset)
+
+The owner (04:11): "on Mobile, the audio of vocal need to be bumped by 25 % and the latency of self vocal need to be
+more accurate — I hear my voice after 0.5 seconds later, please ensure both are aligned. This entire thing I
+mentioned is for Mobile only." iPhone + Safari, a wired headset always. Nothing of it can be measured here (no
+iPhone): the two fixes below follow from what Safari is known to do and what WebKit's source says, and the take's
+record and the Sound sheet now carry the figures that will say whether they held.
+
+**The level.** Safari without echo cancellation (our headphones mode) gives a very low input level — a known Safari
+≥ 16 trait (others report a 50× gain needed) — and the leveller's "singing" line (a raw peak over −34 dBFS) never let
+such a voice count, its cap (+12 dB) could not have reached anyway, and the chain's and the bus's riders then
+stopped short of their targets. Done (`engine.ts startLeveller`, `levelReach`): on WebKit (iOS, Safari) the 'phone'
+reach — the singing line −48 dBFS raw (the gate's own word that a voice is there within 2 s keeps hiss out, as since
+15 Dec), the cap +24 dB; elsewhere the 'desk' reach stays (−34, +12: a room's speakers 30 dB down must never be
+lifted into a loop — the owner's PC case); on both a climb on every reading (100 ms) while 12 dB and more under the
+−18 line (every third otherwise), and the trim remembered per microphone name (`sv.audio.trim`, like the round trip)
+so the next take starts at it. Measured: the studio e2e §9 (the Chromium told to use the 'phone' reach) — a −41 dBFS
+fake microphone brought to +18 dB and more within 12 s, the mix bus's voice at its level all the same, the trim
+remembered and the next opening of that microphone starting at it.
+
+**The delay.** WebKit hands the microphone to Web Audio through `WebAudioSourceProviderCocoa`: a one-second ring
+(`kRingBufferDuration = 1`) written by the capture thread and read one quantum per quantum rendered — `provideInput`
+pulls at `m_readCount` and only ever adds `framesToProcess` to it; `AudioSampleDataSource` anchors the read offset
+once (`endFrame − timeStamp − minimumBuffer`) and never skips ahead, re-anchoring only when the read falls outside
+the ring. So every stall of the audio thread since the microphone node was made — the worklets compiling, the song
+decoding, the camera starting, a GC — stays as that much delay on the voice (ears and recording alike) until the
+backlog is longer than the ring. The owner's half second is a backlog, not the device. Done (`engine.ts`):
+- `inputBacklogMs`: the render clock's shortfall against the wall clock since the node was made (a stall is exactly
+  a quantum not rendered while the capture went on) — on WebKit only (`WEBKIT_INPUT_RING` = iOS or Safari; Chrome's
+  FIFO drops on overflow and has no backlog); the signal `inputBacklog` read by the leveller's timer;
+- `resyncInput()`: when the backlog is `INPUT_RESYNC_MS` 40 and more — never mid-song or mid-recording — the context
+  suspended for `INPUT_RESYNC_S` 1.3 s with the capture running on, then resumed (allowed without a gesture while the
+  page captures, WebKit's own rule; a resume not back within 3 s is asked again and not waited for): the next pull
+  falls outside the ring and Safari anchors anew, a chunk behind. Called before every take's clock is read
+  (`Sing.tsx`, after the song and the layers are ready) and 3 s after the microphone opens; `inputResyncs` counts;
+- the take's record carries `inputBacklogMs` at the start and `inputResyncs` (`LatencyReport`); the Sound sheet's delay
+  note says "Right now the microphone is also running N ms behind (Safari's capture fell behind at a stall) — put
+  right when you start a take" while it is (`data-input-behind`);
+- `inputLatencyMs` on WebKit, when the track gives no figure: `WEBKIT_INPUT_MS` 80 (20 ms pushes, three held before
+  the first read — the data source's minimum buffer — plus the push itself), not the context's 10 ms: the recording's
+  hold on the track 70 ms longer on an iPhone that has not counted its count-in. The count-in's measure overrides.
+
+**Not verifiable here**: all of the iPhone — the level Safari gives, whether the backlog is what the owner hears,
+whether a 1.3 s pause clears it (the ring is 1 s in every WebKit revision read; were it ever longer, the pause would
+add to the backlog instead — the record would show it), whether `resume()` comes back without a gesture on their
+iOS. The studio e2e only shows the ring logic inert on Chromium (backlog 0, no re-sync). What the owner can read off
+the phone: the Sound sheet's delay note during a take ("N ms is this device (measured)" once they have counted the
+count-in; the "running behind" line before a take), the mic line's "auto level +N dB".

@@ -25,6 +25,7 @@ migration below says otherwise.
 | Voice gate | on, amount 0.75 (= 27 dB of range before the compressors; 24 Nov evening: a voice-evidence gate — the room AND the breaths turned down whenever no voice is heard; `audio-modes.md`) | `params.gtOn / gtAmt` |
 | Howl suppressor | always on (no control: a feedback squeal is never wanted); the lab can switch it off (`chain.setHowl`) | `voxforge.ts` 'sv-howl' |
 | Echo cancellation | follows the listening (above): on on speakers, off on headphones, on during talk-back (the old "I'm on speakers" tick became `output: 'speakers'` once) | `engine.setSpeakers` / `setTalkback` |
+| The microphone's trim (16 Dec) | the leveller's figure, −6…+24 dB, remembered on the device per microphone name (`sv.audio.trim` `{ db, input, at }`) — a device calibration like the round trip; the next opening of that microphone starts there | `engine.inputTrimDb` (never a setting) |
 | Count-in | on — 10 Dec: three clicks in the ears 1.2 s apart (16 Dec: −18 dBFS, 1 kHz — at −12 they came out of a room's speakers as bangs) (`COUNT_ALONG`, `COUNT_IN_LEAD_S` 3.6 s), the singer counting with them measures the earphones' round trip for the recording (`audio-modes.md`); off: 0.6 s of lead and no clicks. The remembered figure: localStorage `sv.audio.rtt` `{ ms, input, how: 'count-in' \| 'sync-check' \| 'take', at }` | `appSettings.countIn` |
 | Instrument input | off (not on iOS: one capture per page) | `appSettings.instrumentOn` |
 

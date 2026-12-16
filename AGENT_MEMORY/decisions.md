@@ -3,6 +3,19 @@
 Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subject wins.
 
 ## Audio
+- **16 Dec (04:11) — WebKit's microphone is anchored anew by a pause, not by a second capture** (`engine.resyncInput`):
+  Safari's capture ring never catches up after a stall (WebKit source: `provideInput` reads one quantum per quantum
+  and `AudioSampleDataSource` re-anchors only outside the ring), so the owner's iPhone heard its own voice half a
+  second late. A second getUserMedia would end the camera on iOS (one capture per page); a 1.3 s suspension of the
+  context with the capture running on takes the read past the one-second ring and Safari starts again at the newest
+  audio. Done before every take and 3 s after the microphone opens, only when the measured backlog is 40 ms and more,
+  never mid-song. Not measurable here; the take's record carries the figures.
+- **16 Dec (04:11) — the leveller reaches a phone's quiet microphone, on WebKit only** (`levelReach` 'phone':
+  `LEVEL_SINGING_PHONE` −48 dBFS raw, `LEVEL_MAX_DB_PHONE` +24; 'desk' elsewhere stays at −34 / +12; a climb on every
+  reading while far under on both; the trim remembered per microphone): Safari without echo cancellation gives a
+  very low level, and the gate's own voice detection (15 Dec) keeps hiss from being lifted. Not on a desk: a room's
+  speakers 30 dB down read "voiced" to the gate (music is periodic) and a 24 dB lift would feed the loop the loop
+  watch exists to catch. A remembered trim is a device calibration, like `sv.audio.rtt`; never a setting.
 - **16 Dec (late) — the speakers are heard, never only guessed** (`audio-modes.md` "16 Dec 2026, later"): a device's
   name said headphones on the owner's machine while they sat at speakers, and the night's recording was a feedback
   roar. The count-in's clicks back out of the speakers (`sync.ts clicksBack`) and the track found in the microphone

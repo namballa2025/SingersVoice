@@ -1264,7 +1264,14 @@ voice's band, the voice adding 8 dB to the mids and nothing to the whole.
   it works, which the worklet reports: `chainLatencyMs`). The device's part — speakers out, microphone in
   — is where recordings used to land late: the browser's figures (`outputLatency`, the track's `latency`)
   miss what Bluetooth adds (100–250 ms) and much of what phones add, so the voice sat behind the beat in
-  every saved performance. It is now **measured** (`audio/sync.ts`): the **sync check** (Settings → Audio)
+  every saved performance. (16 Dec: on WebKit the track gives no input figure, and Safari holds three
+  20 ms pushes before the first is read, so `inputLatencyMs` takes 80 ms there — `WEBKIT_INPUT_MS` — in
+  place of the context's 10; and WebKit's one-second capture ring never catches up after a stall of the
+  audio thread, so the voice can sit a stall's worth behind for a whole visit: `engine.inputBacklogMs`
+  measures it as the render clock's shortfall against the wall clock, and `resyncInput()` — a 1.3 s
+  pause of the context with the capture running on, before every take and after the microphone opens,
+  when the backlog is 40 ms and more — takes the read past the ring so Safari anchors anew; the take's
+  record carries both figures.) It is now **measured** (`audio/sync.ts`): the **sync check** (Settings → Audio)
   sends four clicks out of the speakers and times them in the microphone's recording — the round trip
   itself — and after every Studio take the recorded voice is laid against the track at the alignment
   the figures gave and the two are cross-correlated by their envelopes (what the microphone heard of the
@@ -1349,10 +1356,15 @@ recorder listens — after the vocal chain, before `voice` — so it reaches the
 the stage mix, the film and the broadcast, and never the vocal effects or the leveller; unplugged,
 the track's `ended` closes it and the mic status says so; not on iOS (one capture per page). The
 **leveller** (`startLeveller`) replaces AGC: the raw peaks are watched 10× a second; quiet
-*singing* (a raw peak above −34 dBFS, gained below −18 dBFS, for three readings) lifts the trim 1 dB
+*singing* (a raw peak above −34 dBFS with the gate having heard a voice within two seconds, gained
+below −18 dBFS, for three readings — every reading while 12 dB and more under) lifts the trim 1 dB
 at a time up to +12 dB — room noise between phrases never does, which is what used to drive the gain
-to the ceiling and the noise floor with it; past −6 dBFS it drops 2 dB at once (floor −6 dB) — slow
-up, fast down, no pumping, never clipped. Then: trim → **howl suppressor** (`sv-howl`, 24 Nov: a
+to the ceiling and the noise floor with it, and a room's speakers 30 dB down are never lifted into a
+loop; past −6 dBFS it drops 2 dB at once (floor −6 dB) — slow up, fast down, no pumping, never
+clipped. On WebKit (`engine.levelReach` 'phone', 16 Dec: an iPhone's wired headset without echo
+cancellation comes in 20–30 dB under a desk microphone, and Safari's own level without it is low)
+the line is −48 dBFS and the reach +24 dB. The trim is remembered on the device for the microphone's
+name (`sv.audio.trim`) and the next opening of it starts there. Then: trim → **howl suppressor** (`sv-howl`, 24 Nov: a
 feedback squeal — one pure tone standing still in frequency, nothing beside it, no partial under it,
 keeping its level or growing, found by a 2048-point FFT every 512 frames — is notched the moment it is
 recognised, −36 dB at Q 24 for ten seconds, four notches at most; the look runs on the input so a tone

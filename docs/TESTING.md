@@ -350,6 +350,11 @@ file (frame by frame, through the Performances player):
   "heard"); the count-in sung through and the counting browser's words (section 8) are a person's, never clicks back out
   of speakers — the positive cases (clicks back at 28 ms, the track back at 60 ms under a voice, a singer in tune never
   confirmed) are the unit tests' (`loopWatchWorklet.test.ts`).
+- **A quiet microphone** (section 9, 16 Dec — the owner's iPhone with a wired headset): a third browser whose fake
+  microphone sings at −41 dBFS; the leveller's trim climbs from 0 to +18 dB and more within the first lines, the mix
+  bus's voice sits at −16…−6 dBFS RMS all the same, the trim is remembered for the microphone (`sv.audio.trim`) and the
+  next opening of it starts at the remembered figure. WebKit's capture ring (`inputBacklogMs`, `resyncInput`) is inert
+  on Chromium: backlog 0, no re-sync, the take's record 0 — the WebKit behaviour itself cannot be tested here.
 - **The two listening modes on the stage**: with *Hear myself* on, the monitor's rider (PERFORMER MODE,
   `__svEngine.monitorOutDb`) is read beside the mix bus's voice meter (PUBLISH MODE, `__svShow.mixLevels()`)
   while the fake microphone sings — the ears within 3 dB of −15 (K-weighted), the bus's voice −13…−7 dBFS RMS

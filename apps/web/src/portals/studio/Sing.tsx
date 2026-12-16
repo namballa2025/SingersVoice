@@ -406,6 +406,10 @@ export function Sing(props: { id?: string; joinId?: string }) {
       player.setKeyShift(join ? 0 : audio.keyShift);
       await layers?.ready();
       await keepAwake(true);
+      // WebKit (16 Dec, the owner's iPhone): the microphone anchored anew when Safari's capture ring has fallen behind
+      // (a stall since it opened — the song decoding, the camera), before the take's clock is read: the voice in the
+      // ears and in the recording at the device's real delay, not half a second late. A 1.3 s pause only when needed.
+      await engine.resyncInput();
 
       // The count-in (10 Dec): three clicks in the ears, 1.2 s apart, the singer counting with them — the round trip
       // measured before the music (engine.ts countInClicks) and the recording's hold on the track set from it.

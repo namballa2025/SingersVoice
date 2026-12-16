@@ -5,7 +5,7 @@
 import { signal } from '@preact/signals';
 import { CLICKS_HEARD, COUNT_ALONG, clicksBack, countAlong, type CountAlongResult } from './sync.ts';
 import type { VoxForgeParams } from '@singersvoice/protocol';
-import { hasAudioWorklet, isIOS, wiredMicByName } from '../lib/platform.ts';
+import { hasAudioWorklet, isIOS, isSafari, wiredMicByName } from '../lib/platform.ts';
 import { loopEvidenceNeeded, reportSpeakersHeard } from '../lib/listening.ts';
 import { DUCK, leveler, MONITOR_RIDER } from './mixBus.ts';
 import { LIMITER_RATIO, makeCompressor, type Compressor } from './dynamics.ts';
@@ -35,11 +35,22 @@ export const WORKLET_MODULES = ['pitch-shifter.js', 'recorder.js', 'mix-tap.js',
 export const ENGINE_RATE = 48000;
 
 /** The leveller: a raw peak under this is room noise, not singing — never lifted; a gained peak under QUIET is lifted, over HOT pulled down. */
-const LEVEL_SINGING = 0.02; // −34 dBFS
+const LEVEL_SINGING = 0.02; // −34 dBFS raw counts as singing (the 'desk' reach: the room's speakers 30 dB down are never lifted into a loop)
+const LEVEL_SINGING_PHONE = 0.004; // −48 dBFS (16 Dec, the 'phone' reach: an iPhone's wired headset without echo cancellation gives a voice this quiet; the gate's own word that a voice is there keeps hiss out)
 const LEVEL_QUIET = 0.125; // −18 dBFS
 const LEVEL_HOT = 0.5; // −6 dBFS
 const LEVEL_MAX_DB = 12;
+const LEVEL_MAX_DB_PHONE = 24; // 16 Dec: a phone's headset microphone can need twice the desk's
 const LEVEL_MIN_DB = -6;
+const LEVEL_FAR_DB = 12; // under the quiet line by this and more, the trim climbs on every reading instead of every third
+const TRIM_KEY = 'sv.audio.trim';
+/** WebKit (Safari, every browser on iOS) hands the microphone to Web Audio through a ring that never catches up (`inputBacklogMs`). */
+const WEBKIT_INPUT_RING = isIOS || isSafari;
+/** The microphone is anchored anew when it runs this far behind (ms), by a pause this long (s): longer than WebKit's one-second ring. */
+export const INPUT_RESYNC_MS = 40;
+export const INPUT_RESYNC_S = 1.3;
+/** WebKit's microphone-to-graph delay when the track gives no figure (ms): 20 ms pushes, three held before the first read (`inputLatencyMs`). */
+export const WEBKIT_INPUT_MS = 80;
 /** The voice watch: the processed voice under this RMS (−80 dBFS) while the raw microphone peaks over LEVEL_SINGING is silence… */
 const VOICE_SILENT_RMS = 1e-4;
 /** …and this many readings in a row (100 ms each) of it, the processed voice is given up for the raw microphone. */
@@ -114,6 +125,36 @@ export function writeMeasuredLatency(m: MeasuredLatency | null): void {
     else localStorage.removeItem(LATENCY_KEY);
   } catch {
     /* no storage: the browser's figures it is */
+  }
+}
+
+/**
+ * The leveller's trim as it stood for a microphone (16 Dec): remembered on the device by the microphone's name, so
+ * that the next take on a quiet microphone (an iPhone's headset) starts at the right level instead of climbing to it
+ * over its first lines. A device calibration like the round trip — never a setting of the singer's.
+ */
+export interface RememberedTrim {
+  db: number;
+  input: string;
+  at: string;
+}
+export function readRememberedTrim(input: string, maxDb: number): number | null {
+  try {
+    const raw = localStorage.getItem(TRIM_KEY);
+    if (!raw) return null;
+    const m = JSON.parse(raw) as Partial<RememberedTrim>;
+    if (typeof m.db !== 'number' || !Number.isFinite(m.db) || m.input !== input) return null;
+    return Math.max(LEVEL_MIN_DB, Math.min(maxDb, Math.round(m.db)));
+  } catch {
+    return null;
+  }
+}
+export function writeRememberedTrim(m: RememberedTrim | null): void {
+  try {
+    if (m) localStorage.setItem(TRIM_KEY, JSON.stringify(m));
+    else localStorage.removeItem(TRIM_KEY);
+  } catch {
+    /* no storage */
   }
 }
 
@@ -349,6 +390,68 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * How far the microphone runs behind (ms), on WebKit (16 Dec — the owner's iPhone, a wired headset, their own voice
+   * half a second late in their ears). Safari hands the microphone to Web Audio through a one-second ring that is read
+   * one quantum per quantum rendered and never catches up: every stall of the audio thread since the microphone node was
+   * made (the first seconds of a stage — the worklets compiling, the camera starting) stays as that much delay on the
+   * voice, in the ears and in the recording alike, until the backlog is longer than the ring and Safari anchors anew.
+   * The backlog is measured as the render clock's shortfall against the wall clock since the node was made (a stall
+   * is exactly a quantum not rendered while the capture went on), and `resyncInput` clears it: the context suspended
+   * for longer than the ring while the capture runs on, then resumed — the next pull falls outside the ring and Safari
+   * starts again at the newest audio, a chunk behind. Chrome's FIFO drops on overflow and has no such backlog: 0 there.
+   */
+  get inputBacklogMs(): number {
+    if (!WEBKIT_INPUT_RING || !this.micSource || !this.inputSince) return 0;
+    if (this.ctx.state !== 'running') return this.inputBacklog.value;
+    const wall = performance.now() - this.inputSince.wall;
+    const rendered = (this.ctx.currentTime - this.inputSince.ctx) * 1000;
+    return Math.max(0, Math.round(wall - rendered));
+  }
+  readonly inputBacklog = signal(0);
+  private inputSince: { wall: number; ctx: number } | null = null;
+  /**
+   * How far the leveller reaches (16 Dec): 'desk' — a raw peak over −34 dBFS counts as singing and the trim stops at
+   * +12 dB, so a room's speakers 30 dB down are never lifted into a loop; 'phone' — −48 dBFS and +24 dB, for WebKit's
+   * quiet microphones (an iPhone's wired headset without echo cancellation). Chosen by the platform; the e2e sets it.
+   */
+  readonly levelReach = signal<'desk' | 'phone'>(WEBKIT_INPUT_RING ? 'phone' : 'desk');
+  private resyncing: Promise<boolean> | null = null;
+
+  /**
+   * The microphone anchored anew on WebKit when it has fallen behind (`inputBacklogMs` ≥ INPUT_RESYNC_MS): a pause of
+   * INPUT_RESYNC_S with the capture running on, then on again — before a take (Sing.tsx: before its clock is read) and
+   * a few seconds after the microphone opens. Returns whether a re-sync was done. Nothing on other browsers.
+   */
+  resyncInput(force = false): Promise<boolean> {
+    if (this.resyncing) return this.resyncing;
+    this.resyncing = (async () => {
+      try {
+        if (!WEBKIT_INPUT_RING || !this.micSource || this.ctx.state !== 'running') return false;
+        if (this.player?.playing || this.recorder?.recording || this.countInRec) return false; // never mid-song: a pause would be in the take
+        if (!force && this.inputBacklogMs < INPUT_RESYNC_MS) return false;
+        const before = this.inputBacklogMs;
+        await this.ctx.suspend();
+        await new Promise<void>((r) => setTimeout(r, INPUT_RESYNC_S * 1000));
+        // (resume is allowed without a gesture while the page captures audio — WebKit's own rule; a resume that does not
+        // come back within 3 s is asked again and not waited for: the stage goes on)
+        await Promise.race([this.ctx.resume(), new Promise<void>((r) => setTimeout(r, 3000))]);
+        if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => undefined);
+        this.inputSince = { wall: performance.now(), ctx: this.ctx.currentTime };
+        this.inputBacklog.value = 0;
+        this.inputResyncs.value = { count: this.inputResyncs.value.count + 1, lastBeforeMs: before };
+        return true;
+      } catch {
+        return false;
+      } finally {
+        this.resyncing = null;
+      }
+    })();
+    return this.resyncing;
+  }
+  /** How many times the microphone was anchored anew this session, and how far behind it was the last time (support, the take's record). */
+  readonly inputResyncs = signal({ count: 0, lastBeforeMs: 0 });
+
   /** What the pitch stage holds the voice by (ms): a few periods while a preset tunes or shifts, 0 when it is dry. */
   get pitchDelayMs(): number {
     return this.chain?.pitchDelayMs ?? 0;
@@ -387,11 +490,19 @@ export class AudioEngine {
     return ((c.outputLatency ?? 0) || c.baseLatency || 0) * 1000;
   }
 
-  /** How late the microphone's sound reaches the graph (ms): the track's own figure where the browser gives one, else the context's base latency. */
+  /**
+   * How late the microphone's sound reaches the graph (ms): the track's own figure where the browser gives one, else
+   * — on WebKit (16 Dec) — WEBKIT_INPUT_MS: Safari gives no figure and hands the microphone over in 20 ms pushes, three
+   * of them held back before the first is read (its data source's minimum buffer), so 60–80 ms stand between the
+   * microphone and the graph by construction; else the context's base latency. The count-in's measure overrides all of
+   * this (`measuredDeviceMs`).
+   */
   get inputLatencyMs(): number {
     const st = this.micStream?.getAudioTracks()[0]?.getSettings?.() as { latency?: number } | undefined;
     const fromTrack = typeof st?.latency === 'number' && st.latency > 0 && st.latency < 0.5 ? st.latency : 0;
-    return (fromTrack || this.ctx.baseLatency || 0.01) * 1000;
+    if (fromTrack) return fromTrack * 1000;
+    if (WEBKIT_INPUT_RING) return WEBKIT_INPUT_MS;
+    return (this.ctx.baseLatency || 0.01) * 1000;
   }
 
   /**
@@ -444,6 +555,8 @@ export class AudioEngine {
       chainLatencyMs: Math.round(this.chainLatencyMs * 100) / 100,
       quantumFrames: 128,
       chunkFrames: CHUNK_FRAMES,
+      inputBacklogMs: this.inputBacklogMs,
+      inputResyncs: this.inputResyncs.value.count,
       input: track
         ? { label: this.inputLabel.value, echoCancellation: flag(st.echoCancellation), noiseSuppression: flag(st.noiseSuppression), autoGainControl: flag(st.autoGainControl), channels: typeof st.channelCount === 'number' ? st.channelCount : null, sampleRate: typeof st.sampleRate === 'number' ? st.sampleRate : null }
         : null,
@@ -621,6 +734,10 @@ export class AudioEngine {
     const sr = typeof st.sampleRate === 'number' ? st.sampleRate : null;
     this.inputInfo.value = { label: this.inputLabel.value, sampleRate: sr, channels: typeof st.channelCount === 'number' ? st.channelCount : null, narrowband: sr !== null && sr < 32000, echoCancellation: Boolean(st.echoCancellation) };
     this.micSource = this.ctx.createMediaStreamSource(stream);
+    this.inputSince = { wall: performance.now(), ctx: this.ctx.currentTime };
+    this.inputBacklog.value = 0;
+    // WebKit: a few seconds in — the worklets warm, the stage settled — the microphone is anchored anew if its opening stalled the audio thread (Sing.tsx does the same before every take).
+    if (WEBKIT_INPUT_RING) setTimeout(() => void this.resyncInput(), 3000);
     if (!this.chain) {
       this.chain = createVoxForgeChain(this.ctx, this.workletAvailable);
       this.chain.pitchNode?.port.addEventListener('message', (e: MessageEvent) => {
@@ -691,6 +808,8 @@ export class AudioEngine {
     this.closeInstrument();
     this.micSource?.disconnect();
     this.micSource = null;
+    this.inputSince = null;
+    this.inputBacklog.value = 0;
     this.trim.disconnect();
     this.micOpen.value = false;
     this.inputInfo.value = null;
@@ -759,15 +878,23 @@ export class AudioEngine {
 
   /**
    * The leveller: the raw mic (no browser AGC — that chops a singing voice) is watched 10× a second;
-   * when the loudest moment of the last two seconds is singing (over −34 dBFS raw — and, 15 Dec, the gate has
-   * heard a voice within those two seconds: a loud microphone's hiss peaks over −34 too, and was lifted to +12 dB
-   * as "quiet singing") yet sits under −18 dBFS the trim rises 1 dB every third reading (to +12 dB); when it goes
-   * past −6 dBFS it drops 2 dB at once (to −6 dB). Slow up, fast down: a voice is brought up to a healthy level
-   * and never clipped, with no pumping — and room noise between phrases is never lifted.
+   * when the loudest moment of the last two seconds is singing (over −34 dBFS raw — −48 at the 'phone' reach
+   * (`levelReach`, 16 Dec: an iPhone's wired headset without echo cancellation comes in 20–30 dB under a desk
+   * microphone) — and, 15 Dec, the gate has heard a voice within those two seconds: a microphone's hiss peaks over
+   * the line too, and was lifted to +12 dB as "quiet singing" before the gate had its say) yet sits under −18 dBFS
+   * the trim rises 1 dB every third reading — on every reading while it is 12 dB and more under — to +12 dB (+24 at
+   * the 'phone' reach); when it goes past −6 dBFS it drops 2 dB at once (to −6 dB). Slow up, fast down: a voice is
+   * brought up to a healthy level and never clipped, with no pumping — and room noise between phrases is never
+   * lifted. The trim is remembered for the microphone (`sv.audio.trim`) and the next opening of it starts there.
    */
   private startLeveller(): void {
     this.stopLeveller();
     if (!this.micSource) return;
+    const remembered = readRememberedTrim(this.inputLabel.value, this.levelReach.value === 'phone' ? LEVEL_MAX_DB_PHONE : LEVEL_MAX_DB);
+    if (remembered !== null && remembered !== this.inputTrimDb.value) {
+      this.inputTrimDb.value = remembered;
+      this.trim.gain.setTargetAtTime(Math.pow(10, remembered / 20), this.ctx.currentTime, 0.05);
+    }
     const an = this.ctx.createAnalyser();
     an.fftSize = 2048;
     this.micSource.connect(an);
@@ -792,6 +919,10 @@ export class AudioEngine {
       this.watchVoice(peak);
       this.judgeBandwidth();
       this.judgeNoise();
+      if (WEBKIT_INPUT_RING) {
+        const backlog = this.inputBacklogMs;
+        if (Math.abs(backlog - this.inputBacklog.value) >= 5) this.inputBacklog.value = backlog;
+      }
       const now = Date.now();
       if (this.chain?.gate.voiced) voicedAt = now;
       if (!this.autoLevel) return;
@@ -800,13 +931,16 @@ export class AudioEngine {
       const recent = Math.max(...this.levelPeaks);
       const gained = recent * Math.pow(10, db / 20);
       let next = db;
+      const phone = this.levelReach.value === 'phone';
       if (gained > LEVEL_HOT) {
         next = Math.max(LEVEL_MIN_DB, db - 2);
         low = 0;
-      } else if (recent > LEVEL_SINGING && gained < LEVEL_QUIET && this.levelPeaks.length >= 20 && now - voicedAt < 2000) {
-        // Quiet singing (not room noise between phrases — that stays where it is): up a dB every few readings.
-        if (++low >= 3) {
-          next = Math.min(LEVEL_MAX_DB, db + 1);
+      } else if (recent > (phone ? LEVEL_SINGING_PHONE : LEVEL_SINGING) && gained < LEVEL_QUIET && this.levelPeaks.length >= 20 && now - voicedAt < 2000) {
+        // Quiet singing (not room noise between phrases — that stays where it is): up a dB every few readings, every
+        // reading while it is far under the line.
+        const far = gained * Math.pow(10, LEVEL_FAR_DB / 20) < LEVEL_QUIET;
+        if (++low >= (far ? 1 : 3)) {
+          next = Math.min(phone ? LEVEL_MAX_DB_PHONE : LEVEL_MAX_DB, db + 1);
           low = 0;
         }
       } else low = 0;
@@ -814,6 +948,7 @@ export class AudioEngine {
         db = next;
         this.trim.gain.setTargetAtTime(Math.pow(10, db / 20), this.ctx.currentTime, 0.1);
         this.inputTrimDb.value = db;
+        writeRememberedTrim({ db, input: this.inputLabel.value, at: new Date().toISOString() });
       }
     }, 100);
   }

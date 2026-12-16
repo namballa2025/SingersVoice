@@ -2,6 +2,18 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026, 04:11 — the iPhone: the vocal 25 % quiet, the voice half a second late (Safari, wired headset)
+- The owner: "on Mobile, the audio of vocal need to be bumped by 25 % and the latency of self vocal need to be more
+  accurate — I hear my voice after 0.5 seconds later, please ensure both are aligned. This entire thing I mentioned
+  is for Mobile only. The previous fixes you are in progress is for PC based. Please work one by one and fix";
+  then: "the mobile test done on iphone and safari, yet to know about android"; "wired headset always".
+- Done (`audio-modes.md` "16 Dec 2026, 04:11"): the leveller reaches a quiet microphone (the singing line −48 dBFS
+  raw, +24 dB at most, a fast climb when far under, the trim remembered per microphone); WebKit's microphone ring
+  measured (`inputBacklogMs`) and anchored anew before every take and after the microphone opens (`resyncInput`:
+  a 1.3 s pause of the context with the capture running on); the take's record and the Sound sheet carry the
+  backlog; WebKit's input latency taken as 80 ms when the track gives none. Nothing of it measurable here; the
+  first iPhone take's record and the Sound sheet's note will say.
+
 ## 16 Dec 2026, 03:49 — the first recording on the new build: the page sure of headphones, the owner on speakers (PPDTrial_11.mp4)
 - The owner: "lots of bugs you can notice now, what all settings I tried, please inspect every element and fix it".
 - What the file showed (158 s, the new build: Cancel beside Finish, the "Listening on" row): the stage's chip read
