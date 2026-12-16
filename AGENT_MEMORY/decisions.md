@@ -6,7 +6,7 @@ Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subj
 - **16 Dec (13:33) — the levels reset is a mark in the settings themselves, never a device-local one**
   (`AudioPluginSettings.levelsV6`): the Config folder's copy comes back within seconds of a start and wins when it is
   newer; a reset that the pull can undo is no reset. The reset copy is stamped now, so it is the newer one everywhere.
-- **16 Dec (13:33) — outside a phrase, nothing within 16 dB of the room opens the gate** (`OUT_OF_PHRASE_OVER_ROOM_DB`):
+- **16 Dec (13:33) — outside a phrase, nothing within 18 dB of the room opens the gate** (`OUT_OF_PHRASE_OVER_ROOM_DB`):
   the loud and bright rules measure against the voice's recent level, which falls between phrases; on a quiet microphone
   it fell to the breaths. A word's "s" or a shout starting a phrase stands 20 dB and more over any room.
 - **16 Dec (13:33) — the picture's delay is measured in time, never in frames** (`pickDelayedFrame`): a ring of ticks

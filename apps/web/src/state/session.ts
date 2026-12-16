@@ -96,19 +96,59 @@ export async function signInWithGoogle(): Promise<void> {
   }
 }
 
-/** Silent re-issue of the access token (needs a user gesture on iOS Safari). */
-export async function reconnect(): Promise<void> {
+/** Silent re-issue of the access token (needs a user gesture on iOS Safari). `quiet`: no busy line, no toast (the renewal ahead, below). */
+export async function reconnect(opts: { quiet?: boolean } = {}): Promise<void> {
   const prof = profile.value;
   if (!prof || prof.mode !== 'drive') return;
-  busy.value = 'Reconnecting Google Drive…';
+  if (!opts.quiet) busy.value = 'Reconnecting Google Drive…';
   try {
     const t = await requestToken({ prompt: '', hint: prof.email });
     token.value = t;
     needsReconnect.value = false;
-    toast('Google Drive reconnected', 'ok');
+    if (!opts.quiet) toast('Google Drive reconnected', 'ok');
   } finally {
-    busy.value = null;
+    if (!opts.quiet) busy.value = null;
   }
+}
+
+/**
+ * The session kept alive while the app is open (16 Dec 17:26 — the owner: "google connection getting timed out in middle of
+ * performance… it should not remind to login again and again"). Google's access token lives an hour and the only way to
+ * another is Google's own popup, which a browser allows from a tap. So the token is renewed AHEAD, quietly, from the
+ * singer's next tap or key once it has `RENEW_AHEAD_MS` left (a popup that opens and closes by itself, the account already
+ * signed in: no screen, no question) — a take that starts with less than that left renews at its own "Start singing" tap,
+ * so the save at its end never meets a dead token. Not while a take runs (`renewHeld`: a popup mid-song is a distraction,
+ * and the take's start has seen to its token). A renewal that fails (the popup refused, the account signed out) leaves the
+ * Reconnect button as before, and is not tried again for `RENEW_RETRY_MS`.
+ */
+export const RENEW_AHEAD_MS = 15 * 60_000;
+export const RENEW_RETRY_MS = 2 * 60_000;
+/** Set by a stage while a take runs: no renewal popup until it is over. */
+export const renewHeld = signal(false);
+let renewTriedAt = 0;
+/** Whether a renewal is due: a token with `aheadMs` or less to live, no try within `RENEW_RETRY_MS`. No token at all is the Reconnect button's (an explicit sign-in). */
+export function shouldRenew(leftMs: number | null, lastTryAt: number, now: number, aheadMs = RENEW_AHEAD_MS): boolean {
+  if (leftMs === null) return false;
+  if (leftMs > aheadMs) return false;
+  return now - lastTryAt >= RENEW_RETRY_MS;
+}
+export async function renewIfDue(from: string): Promise<boolean> {
+  if (mode.value !== 'drive' || busy.value || renewHeld.value) return false;
+  const t = token.value;
+  if (!shouldRenew(t ? t.expiresAt - Date.now() : null, renewTriedAt, Date.now())) return false;
+  renewTriedAt = Date.now();
+  try {
+    await reconnect({ quiet: true });
+    return true;
+  } catch (e) {
+    needsReconnect.value = true;
+    console.warn(`Google session renewal from ${from} failed`, e);
+    return false;
+  }
+}
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('pointerdown', () => void renewIfDue('tap'), true);
+  document.addEventListener('keydown', () => void renewIfDue('key'), true);
 }
 
 export function continueOnDevice(): void {

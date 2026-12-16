@@ -40,7 +40,7 @@ import { isIOS, keepAwake } from '../../lib/platform.ts';
 import { debugLog } from '../../lib/debugLog.ts';
 import { aecOn, monitorOn, onSpeakers, watchOutputs } from '../../lib/listening.ts';
 import { errorText, toast } from '../../lib/toast.ts';
-import { canPublish as canPublishSignal } from '../../state/session.ts';
+import { canPublish as canPublishSignal, renewHeld } from '../../state/session.ts';
 import { appSettings, audioSettings, updateApp, updateAudio } from '../../state/settings.ts';
 import { Camera } from '../../video/camera.ts';
 import { openMicWithCamera, restartCamera, releaseMicAfterSong } from '../../video/capture.ts';
@@ -250,6 +250,14 @@ export function MeetRoom(props: { id: string }) {
   const leftSong = useRef(false);
   const joinTriedFor = useRef<string | null>(null);
   const songKey = songRunning ? `${trackKey}|${meet?.kickstartEpochMs ?? ''}|${meet?.songCount ?? 0}` : null;
+  // The session log knows a live song as it knows a studio take (17:26): the mode, the meet, the song, my place, the listening.
+  useEffect(() => {
+    if (!songKey || !meet) return;
+    const a = appSettings.peek();
+    const au = audioSettings.peek();
+    debugLog.log('take', { start: true, mode: 'live', meetId: props.id, song: meet.songCount ?? 0, track: track?.loaded?.track?.title ?? trackKey, onStage: onStageNow, state: meet.state, monitor: au.monitor, backingGain: au.backingGain, monitorDb: au.monitorDb, output: a.output, echoCancel: a.echoCancel, cameraOn: a.cameraOn });
+    return () => debugLog.log('take', { ended: true, mode: 'live', meetId: props.id, song: meet.songCount ?? 0 });
+  }, [songKey]);
   useEffect(() => {
     if (!songKey || leftSong.current || !onStageNow || prepared || preparing || !track?.loaded) return;
     if (joinTriedFor.current === songKey) return;
@@ -258,6 +266,13 @@ export function MeetRoom(props: { id: string }) {
   }, [songKey, onStageNow, prepared, preparing, track]);
   // The singing screen needs the audio engine; it exists from the moment the song runs (the mic may come after).
   if (songRunning && onStageNow && !engineRef.current) engineRef.current = getEngine();
+  // No Google renewal popup while a song runs on my stage (state/session.ts renewIfDue).
+  useEffect(() => {
+    renewHeld.value = Boolean(songRunning && onStageNow);
+    return () => {
+      renewHeld.value = false;
+    };
+  }, [songRunning, onStageNow]);
   const inLobby = meet?.state === 'lobby';
   useEffect(() => {
     if (inLobby) leftSong.current = false; // the song is over (or a new one is up): everyone is in again

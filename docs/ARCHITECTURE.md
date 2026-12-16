@@ -22,8 +22,11 @@ that the code depends on.
 3. **Drive is the system of record.** `SingersVoice/{Tracks, Performances/{Live,Offline}, Temp, Config,
    Backgrounds, Exports}`, one sub-folder per task, `appProperties` on every file, resumable + md5-verified uploads,
    Temp auto-deletes after 7 days unless kept.
-4. **No session can fail silently.** Takes are secured in Temp as soon as they end; uploads resume; token expiry
-   surfaces as a one-tap *Reconnect*; the stage keeps the screen awake and warns before leaving mid-take.
+4. **No session can fail silently.** Takes are secured in Temp as soon as they end; uploads resume; the hour-long
+   Google token is renewed ahead, quietly, from the singer's next tap once it has 15 minutes left (16 Dec 17:26,
+   `state/session.ts renewIfDue` — Google's popup opened from the tap closes by itself; never while a take or a live
+   song runs), and an expiry that still happens surfaces as a one-tap *Reconnect*; the stage keeps the screen awake
+   and warns before leaving mid-take.
 5. **Lightweight.** First load ≈ 58 KB gzipped (Preact + signals + the app). Backgrounds, the cut-out model and
    Google scripts load on demand. The same code builds for Cloudflare Pages (www.singersvoice.com, from `/`) and GitHub Pages (from `/SingersVoice/`) — docs/HOSTING.md.
 
@@ -631,7 +634,7 @@ One text file per visit, `trial_<build>_<YYYY-MM-DD>_<HH-MM-SS>`, in the Debug f
 (`SingersVoice/Debug` in Drive when it is linked — stamped `svType=debugLog` — or the device's own store under
 `debug:` keys; the same on a phone). In it: the build, the device and browser, the settings as the visit starts
 and every change to them, the listening state (headphones / speakers, the guess, the microphone's own word on the
-speakers), every toast / error / warning, the count-in's reading, the loop watch's reports (the loop look's too), the leveller's trim,
+speakers), every toast / error / warning, the count-in's reading, the loop watch's reports (the loop look's too), the leveller's trim, the ears bus's level and the context's state in every snapshot and the device's audio outputs (the default named) whenever the microphone opens (17:26 — the owner's take of 17:13 reached a USB recorder, not the headphones, and the log could not say so), the camera's doings, the take's whole context (offline / join / live, the meet, the listening choice, the review balance),
 the gate's report and the engine's figures every two seconds while a microphone is open, and every take's start,
 latency record, finish or cancel. Written at the end of every take, when a stage or a meet is left, every minute
 while a microphone is open, and from the Admin's **Debug** page (`/admin/debug`, super admins only), which lists
@@ -1437,7 +1440,7 @@ onset (6 dB over the quietest of the last third of a second) or a window that is
 levels over 1.5 dB) — a whine shows neither; a STEADY TONE (periods within 0.4 % and levels within 0.5 dB over a third
 of a second, three adjacent bins carrying 80 % of the frame, for 1.5 s) is a machine, closes the gate and becomes the
 room; a note that is going (voiced within 0.3 s) is followed down to 2 dB over the floor. **16 Dec 13:33: outside a
-phrase the level and brightness rules also want the sound 16 dB over the floor** (`OUT_OF_PHRASE_OVER_ROOM_DB`) — they
+phrase the level and brightness rules also want the sound 18 dB over the floor** (`OUT_OF_PHRASE_OVER_ROOM_DB`) — they
 measure against the voice's recent level, which falls 2 dB/s between phrases to −45, and on a quiet microphone (the
 owner's QuadCast: the voice at −30 dBFS raw, the room at −60) it fell to where a breath, a whisper, the room's own hiss
 passed them seven seconds into a song's intro; the chain's gains and the mix's rider lifted that hiss to a quiet

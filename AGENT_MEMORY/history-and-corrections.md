@@ -2,6 +2,19 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026, 17:26 — Trial 14: "the app's audio not playing, the vocal not captured"; the Google session dying mid-performance
+- The owner: the app's audio inaudible, the vocal not captured, "something went wrong when I mentioned about mobile
+  bug"; the Google connection timing out mid-performance ("the session should be alive until application is open").
+- Read (`audio-modes.md` "16 Dec 2026, 17:26"): the app played (the USB recorder has the clicks and the track) and
+  recorded (the show has the track and the one phrase that reached the microphone); the Mac's output changed devices
+  mid-take (the USB recording's track stops at 01:03 with the player running on) — the ears went where macOS sent
+  them; the microphone had the room's floor alone for 45 s and a quiet phrase at the end. Nothing of the two builds
+  since the "decent" one touches the output or the capture on Chrome.
+- Done: the log carries the ears bus level, the context state, the default output device and the take's whole
+  context (offline / join / live); the Google token is renewed ahead from a tap, never mid-take.
+- Not verifiable here: the owner's listening chain (the QuadCast's headphone jack, the USB recorder, macOS's default
+  output); WebKit (no Playwright WebKit in the sandbox — the download host is not allowed).
+
 ## 16 Dec 2026, 15:48 — the iPhone: the voice a second late in the ears, the picture stuck after the Sound sheet
 - The owner, testing the phone (no log attached): the voice in the monitor a second late (half a second before the
   04:11 cure); the picture stuck for good after tweaking the Sound sheet mid-song.

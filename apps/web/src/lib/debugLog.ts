@@ -184,6 +184,17 @@ export function watch(engine: AudioEngine, extra?: () => Record<string, unknown>
   unwatch = [
     watchSignal('mic', engine.micOpen),
     watchSignal('micInfo', engine.inputInfo),
+    // The device's audio outputs whenever the microphone opens (17:26): which one the browser calls the default is where
+    // the ears go (the owner's take of 17:13 reached a USB recorder, not the headphones). Chrome names them once a
+    // microphone is allowed; Safari names none.
+    effect(() => {
+      if (!engine.inputInfo.value) return;
+      void navigator.mediaDevices?.enumerateDevices?.().then((ds) => {
+        const outs = ds.filter((d) => d.kind === 'audiooutput');
+        const ins = ds.filter((d) => d.kind === 'audioinput');
+        log('devices', { defaultOutput: outs.find((d) => d.deviceId === 'default')?.label ?? outs[0]?.label ?? null, outputs: outs.map((d) => d.label).filter((l) => l && !/^Default - /.test(l)), inputs: ins.map((d) => d.label).filter((l) => l && !/^Default - /.test(l)) });
+      }, () => log('devices', 'not listed'));
+    }),
     watchSignal('trim', engine.inputTrimDb),
     watchSignal('band', engine.inputBand),
     watchSignal('noise', engine.inputNoiseDb),
@@ -215,6 +226,8 @@ export function watch(engine: AudioEngine, extra?: () => Record<string, unknown>
       trim: engine.inputTrimDb.peek(),
       monitor: Math.round(engine.monitor.gain.value * 100) / 100,
       ears: engine.monitorOutDb === null ? null : Math.round(engine.monitorOutDb * 10) / 10,
+      earsOut: engine.earsOutDb() === null ? null : Math.round(engine.earsOutDb()!),
+      ctx: engine.ctx.state,
       backlog: engine.inputBacklogMs,
       gate: g ? { floor: g.floorDb, gain: g.gainDb, voiced: g.voiced, singRef: g.singRef, noise: g.noiseDb, ns: g.nsDb, steady: g.steady, band: Math.round(g.bandRatio * 1000) / 1000, opened: g.openedBy } : null,
       rec: engine.recorder ? { recording: engine.recorder.recording, gaps: engine.recorder.discontinuities.peek().length } : null,

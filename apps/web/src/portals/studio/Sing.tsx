@@ -33,7 +33,7 @@ import { shareOrCopy } from '../../lib/download.ts';
 import { buildManifest, saveTake as persistTake, type TakeResult } from '../../lib/takes.ts';
 import type { LoadedTrack, TrackSummary } from '../../lib/storage/types.ts';
 import { errorText, toast } from '../../lib/toast.ts';
-import { accountUserId, isDrive, profile, role, withProvider } from '../../state/session.ts';
+import { accountUserId, isDrive, profile, role, withProvider, renewHeld } from '../../state/session.ts';
 import { appSettings, audioSettings, updateApp, updateAudio } from '../../state/settings.ts';
 import { Camera } from '../../video/camera.ts';
 import { closeCamera, openCameraKeepingMic, openMicWithCamera, releaseMicAfterSong, restartCamera } from '../../video/capture.ts';
@@ -406,6 +406,13 @@ export function Sing(props: { id?: string; joinId?: string }) {
     } else if ((!app.cameraOn || !videoAllowed) && camera.on.value) closeCamera(engineRef.current, camera);
   }, [app.cameraOn, app.cameraFacing, app.cameraDeviceId, phase, videoAllowed, cameraAllowedAgain]);
 
+  // No Google renewal popup while a take runs (state/session.ts renewIfDue): the Start tap has renewed a token that was short.
+  useEffect(() => {
+    renewHeld.value = phase === 'playing' || phase === 'countdown' || phase === 'paused';
+    return () => {
+      renewHeld.value = false;
+    };
+  }, [phase]);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
       if (phase === 'playing' || phase === 'countdown' || phase === 'paused') {
@@ -425,7 +432,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
       engineRef.current = engine;
       (window as unknown as { __svEngine?: AudioEngine }).__svEngine = engine; // support / e2e hook
       debugLog.watch(engine, () => ({ mix: show.mixLevels(), phase: phaseRef.current, tMs: Math.round(tMs.value) }));
-      debugLog.log('take', { start: true, track: loaded.track.title, join: Boolean(join), countIn: app.countIn, preset: audio.activePresetId, monitor: audio.monitor, backingGain: audio.backingGain, monitorDb: audio.monitorDb, output: app.output });
+      debugLog.log('take', { start: true, mode: props.joinId ? 'join' : 'offline', joinId: props.joinId ?? null, join: join ? { slot: join.slot, singers: join.invite.layers.length, owner: join.invite.ownerName } : false, track: loaded.track.title, countIn: app.countIn, preset: audio.activePresetId, monitor: audio.monitor, backingGain: audio.backingGain, monitorDb: audio.monitorDb, output: app.output, echoCancel: app.echoCancel, trackDb: app.trackDb, vocalDb: app.vocalDb, storage: profile.value?.mode ?? null, cameraOn: app.cameraOn });
       await engine.resume(); // inside the tap gesture
       await openMicWithCamera(engine, camera); // on iOS the camera comes with it: one capture per page there
       const player = engine.player!;

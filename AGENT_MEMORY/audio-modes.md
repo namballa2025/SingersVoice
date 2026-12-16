@@ -723,7 +723,7 @@ show, its first 4.4 s trimmed by the owner's cut):
 - `levelsV6` is a mark IN the audio settings (`AudioPluginSettings.levelsV6`): any copy without it — local, or pulled
   from the Config folder — gets the reset when it is read, and comes out stamped now (the newer copy on every device).
 - The gate (`worklets/gate.js`): outside a phrase the loud and bright rules also want the hop `OUT_OF_PHRASE_OVER_ROOM_DB`
-  (16 dB) over the floor — a breath on a quiet microphone stays the room, the "s" that starts the next word (24 dB over)
+  (18 dB) over the floor — a breath on a quiet microphone stays the room, the "s" that starts the next word (24 dB over)
   comes through. The gate reports `openedBy` (voiced / loud / bright / transient counts); the log's snapshot carries it.
 - `engine.inputQuiet` + `QuietMicNotice`: the trim at the reach's top for 8 s of singing → "Your microphone is quiet: the
   app is lifting it +N dB, as far as it goes, and its hiss comes up with it — sing closer, or turn its gain up".
@@ -772,3 +772,40 @@ visual is stuck for ever".
 §5b (the log has the freeze by its pixels, the restart, the health back) and §9 (the log carries the camera's attached /
 played, `mixPeak`, `opened`). **Not verifiable here**: both phone findings — the owner's next iPhone log (Admin → Debug)
 is what settles them: `resync` lines, `backlog`, and the `cam:` lines around the Sound sheet.
+
+## 16 Dec 2026, 17:26: Trial 14 (trial_937cbcfea8cf_2026-12-16_17-13-06, PPDTrial14_S.mp4 the saved show, PPDTrial14_U.mp4 the USB recorder)
+
+The owner: "the audio from SingersVoice App is not playing… vocal when I feed, its not capturing… something went wrong
+when I mentioned about mobile bug… google connection getting timed out in middle of performance".
+
+**Measured**:
+- The saved show (S, 47.1 s): 1.0 s of lead, 5 s of the track's own silent leader (the karaoke video's title cards),
+  then the track at −10…−13 dB RMS to the end; the voice in it at 38–43 s (the band above the track's 15 kHz: the
+  microphone's full band and the exciter) — the one phrase the microphone received. The app's output was playing:
+  the USB recorder (U) has the count-in clicks at −24 dB and the track at −5 dB from 15.5 s — the Mac's output went
+  to the USB device, and the track in U stops at 47.5 s (log 01:03) while the player ran on to 01:14: the Mac's
+  default output changed under the app at that moment (a device plugged, a switch) — the ears went wherever macOS
+  sent them. Nothing of the build's two commits touches the output (no setSinkId anywhere; `master → destination`).
+- The microphone: `micDb −46/−47` from 00:22 to 01:04 — the QuadCast's floor at the +12 dB trim (raw −58), flat: no
+  voice reached it. The gate stayed shut (`gain −39`, `opened` all 0), the monitor read −120 (nothing to carry), the
+  mix's voice −84. At 01:05–01:11 a phrase arrived at raw −45…−35 (quiet, far): the gate opened by `voiced`, the
+  monitor read −14, the mix's voice −8, the show has it. The levels: inGain / outGain 0, monitorDb 0, backingGain
+  0.85 (the 13:33 reset held), trackDb / vocalDb 12 / 12 (the owner's review balance, equal, harmless), output
+  headphones, Hear myself on, echo cancellation off, no xruns, no resync (Chrome).
+- So: the app played and recorded; the device played the sound where macOS pointed it, and the voice was not at the
+  microphone until the last phrase. What the log could NOT say: where the ears went (only the monitor's own level was
+  logged) and which output device the browser called the default.
+
+**Done**:
+- The log: `earsOut` (an analyser on the ears bus — the track, the voice, the count-in as they leave for the device)
+  and `ctx` (the context's state) in every snapshot; `devices` (the default audio output's label, the outputs, the
+  inputs) whenever the microphone opens; the take's start line carries the mode (offline / join / live), the join or
+  the meet, the listening choice, echo cancellation, the review balance, the storage mode, the camera; a live song in a
+  meet logs a `take` line of its own (start / ended, with the song's number).
+- The Google session renewed ahead (`state/session.ts renewIfDue`): a token with 15 min or less to live is re-issued
+  quietly from the singer's next tap or key (Google's popup, opened from the tap, closes by itself with the account
+  signed in); never while a take or a live song runs on this stage (`renewHeld`); a failed renewal leaves the
+  Reconnect button and is not retried for 2 min. The hour-long token no longer dies mid-performance: a take that
+  starts with less than 15 min left renews at its own Start tap.
+- Not changed: the audio path. The next log will show `earsOut` and the default output device — the two figures this
+  trial lacked.

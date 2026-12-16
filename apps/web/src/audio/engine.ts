@@ -192,6 +192,23 @@ const hasLiveAudio = (s: MediaStream): boolean => s.getAudioTracks().some((t) =>
 export class AudioEngine {
   readonly ctx: AudioContext;
   readonly master: GainNode;
+  /**
+   * The ears bus as it leaves for the device (17:26 — the session log): everything the singer should be hearing — the
+   * track, their voice, the count-in — read as a level, so a log can tell "nothing reached the ears" from "the ears
+   * carried it and the device played it elsewhere" (the owner's take of 17:13: the USB recorder had the track, the
+   * headphones nothing; the mix had it, the monitor read −120 because the gate was shut).
+   */
+  private earsMeter: AnalyserNode | null = null;
+  private earsMeterBuf: Float32Array<ArrayBuffer> | null = null;
+  /** The ears bus's level over the last 43 ms (dBFS RMS; −100 when silent, null before the bus exists). */
+  earsOutDb(): number | null {
+    if (!this.earsMeter) return null;
+    if (!this.earsMeterBuf) this.earsMeterBuf = new Float32Array(this.earsMeter.fftSize);
+    this.earsMeter.getFloatTimeDomainData(this.earsMeterBuf);
+    let sum = 0;
+    for (let i = 0; i < this.earsMeterBuf.length; i++) sum += this.earsMeterBuf[i]! * this.earsMeterBuf[i]!;
+    return Math.max(-100, 20 * Math.log10(Math.sqrt(sum / this.earsMeterBuf.length) + 1e-9));
+  }
   readonly workletAvailable: boolean;
   chain: VoxForgeChain | null = null;
   recorder: PcmRecorder | null = null;
@@ -251,6 +268,9 @@ export class AudioEngine {
     this.ctx = ctx;
     this.master = this.ctx.createGain();
     this.master.connect(this.ctx.destination);
+    this.earsMeter = this.ctx.createAnalyser();
+    this.earsMeter.fftSize = 2048;
+    this.master.connect(this.earsMeter);
     this.monitor = this.ctx.createGain();
     this.monitor.gain.value = 0;
     this.monitor.connect(this.master);
