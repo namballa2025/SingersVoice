@@ -2,6 +2,20 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026, 02:44 — the address itself: the GitHub page moved with the repo on 11 Dec
+- A hard reload of the owner's tab answered GitHub's "There isn't a GitHub Pages site here" at
+  `singersvoice.github.io/SingersVoice/settings`: that page was the Enterprise org's and went with the org when the
+  repo moved back to `namballa2025` on 11 Dec. Every deploy since (f052852, bc6b564, 0198582, 7796cb6 — Actions → Deploy
+  web, "success") went to **`https://namballa2025.github.io/SingersVoice/`**, which nobody had opened; the owner's tab
+  kept serving the app from the dead origin's service worker cache — the 10 Dec build — for five days, and every
+  recording of 15–16 Dec was made on it. So "absolutely no change" was that build, three times over.
+- Done: the new origin in the control service's `DEFAULT_ORIGINS` (its deploy already allowed it through
+  `ALLOWED_ORIGINS` = the repository owner's page), docker-compose, the workflow's comment, docs (HOSTING: the move of
+  the page, the hard reload by hand; GOOGLE_OAUTH: the origin to authorise; TESTING; stripe-setup; README) and
+  `product-architecture.md`. By hand for the owner: open the new address, add `https://namballa2025.github.io` to the
+  Google OAuth client's authorised JavaScript origins (Google sign-in is refused on an origin the client does not
+  list), install the app again from there.
+
 ## 16 Dec 2026, 02:16 — "absolutely no change": the page was two builds old (PPDTrial_10.mp4)
 - The owner's third recording (02:16, after the 0198582 push at 02:03) showed the OLD stage: no Cancel beside Finish,
   the old Sound sheet ("I'm on speakers", "Track volume +15 dB", "Backing level 86 %"), and the ears' delay note saying

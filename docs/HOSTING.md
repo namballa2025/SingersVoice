@@ -6,7 +6,14 @@ The app is a static site (HTML, JS, CSS, the model files). It is published to **
 | Host | Address | Served from | When |
 | --- | --- | --- | --- |
 | **Cloudflare Pages** | https://www.singersvoice.com (and `<project>.pages.dev`) | `/` | the repo variable `CF_PAGES_PROJECT` is set |
-| GitHub Pages | https://singersvoice.github.io/SingersVoice/ | `/SingersVoice/` | until the repo variable `GH_PAGES` is `off` |
+| GitHub Pages | https://namballa2025.github.io/SingersVoice/ | `/SingersVoice/` | until the repo variable `GH_PAGES` is `off` |
+
+**The GitHub page moved with the repo (11 Dec 2026):** while the repo lived in the Enterprise org it was served at
+`singersvoice.github.io/SingersVoice/`; since the transfer back to the personal account every deploy goes to
+`namballa2025.github.io/SingersVoice/` (the deployment's own URL in Actions → Deploy web). The old address answers
+GitHub's "There isn't a GitHub Pages site here" — but a browser that had the app open kept serving it from the
+service worker's cache for days, on the build of 10 Dec, with no way for an update to arrive (the owner's recordings
+of 15–16 Dec were all made there). Open the new address, sign in again, and install the app again from it.
 
 The `sv-control` service (Cloudflare Worker) and the relay (Fly.io) are unchanged by the move: the service already
 answers the site's origins (`www.singersvoice.com`, `singersvoice.com`, the `pages.dev` address, the GitHub page,
@@ -22,7 +29,7 @@ those the app was opened at (the app says where it lives on each checkout; the s
   secret scan in CI guards that — but the code, the docs and the plans are open to the world.) Private repos get
   Pages only on paid GitHub plans.
 - No control over HTTP headers (no security headers, no caching policy), a 1 GB site / 100 GB-a-month soft limit,
-  10 builds an hour, and the address `singersvoice.github.io/SingersVoice/` is nobody's brand.
+  10 builds an hour, and the address `namballa2025.github.io/SingersVoice/` is nobody's brand.
 - Cloudflare Pages: free for this size (unlimited requests and bandwidth for a static site, 20,000 files), your own domain
   with its certificate, a global CDN, headers from a `_headers` file (the build writes one), preview deployments,
   the same account as `sv-control` — and the repo can go private.
@@ -74,7 +81,7 @@ Google only hands out sign-ins to the addresses it knows.
 1. https://console.cloud.google.com → the SingersVoice project → **APIs & Services → Credentials → the
    `SingersVoice Web` OAuth client**.
 2. **Authorized JavaScript origins → Add URI**: `https://www.singersvoice.com`; add `https://singersvoice.com` if it
-   serves the app too. Keep `https://singersvoice.github.io` while the GitHub page is published. **Save**
+   serves the app too. Keep `https://namballa2025.github.io` while the GitHub page is published. **Save**
    (takes effect within minutes).
 3. **Google Auth Platform → Branding** (the consent screen): *Application home page* `https://www.singersvoice.com`,
    *Authorized domains* add `singersvoice.com`; privacy policy `https://www.singersvoice.com/privacy.html`, terms
@@ -98,7 +105,7 @@ Once sign-in works on the domain (a week or two for people to see the new addres
 1. Repo variable `VITE_CANONICAL_ORIGIN` = `https://www.singersvoice.com`. From the next deploy the GitHub page
    sends every visitor to the same page on the domain (`?stay` on the old address keeps you there, for support).
 2. Later, when nobody opens the old address any more: repo variable `GH_PAGES` = `off`, and repo → **Settings →
-   Pages → Unpublish site**. Remove `https://singersvoice.github.io` from the Google client's origins.
+   Pages → Unpublish site**. Remove `https://namballa2025.github.io` from the Google client's origins.
 3. Repo → **Settings → General → Danger Zone → Change repository visibility → Private**. Cloudflare Pages
    deploys from the workflow, not from GitHub Pages, so a private repo changes nothing for the site.
    Actions minutes on a private repo: 2,000 a month free for an organization; a deploy takes about 3.

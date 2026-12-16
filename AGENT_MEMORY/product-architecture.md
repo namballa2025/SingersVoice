@@ -24,9 +24,15 @@ only).
 | Relay | `services/relay` | Fly.io; ffmpeg `-c copy` RTMP leg to YouTube etc., YouTube track fetch jobs. |
 | Infra | Terraform in the repo, Cloudflare (Pages, Worker), Fly.io; `terraform apply` in one go. |
 
-Hosting today: GitHub Pages at `singersvoice.github.io/SingersVoice/` (repo `singersvoice/SingersVoice`, public,
-inside the owner's GitHub Enterprise org). The owner wants `www.singersvoice.com` to carry everything once
-commercial. The app is a PWA: **after a deploy every device must close and reopen the app** to get the new build.
+Hosting today: GitHub Pages at **`namballa2025.github.io/SingersVoice/`** (repo `namballa2025/SingersVoice`, public —
+back in the owner's personal account since 11 Dec 2026; it was `singersvoice.github.io/SingersVoice/` while the repo
+lived in the Enterprise org, and that page died with the org: a browser that still had the app open kept serving the
+10 Dec build from its service worker's cache until 16 Dec, every recording of 15–16 Dec was made on it, and no deploy
+could reach it). The owner wants `www.singersvoice.com` to carry everything once commercial (Cloudflare Pages, not
+set up yet: the workflow's cloudflare job is skipped until `CF_PAGES_PROJECT` is set). The app is a PWA: since 16 Dec
+it updates itself (lib/update.ts — a waiting worker applied when the page is free, the site's build read past every
+cache, the hard road when the worker never comes; Settings › About shows THIS PAGE's build); before that every device
+had to close and reopen the app.
 
 ## The two user-facing modes (the owner's vocabulary)
 

@@ -23,7 +23,8 @@ SingersVoice signs people in with Google and keeps their files in **their** Driv
    - Name: `SingersVoice Web`
    - **Authorized JavaScript origins**:
      - `https://www.singersvoice.com` (the site — docs/HOSTING.md)
-     - `https://singersvoice.github.io` (the GitHub page, while it is still published)
+     - `https://namballa2025.github.io` (the GitHub page, while it is still published — the repo's own page since
+       11 Dec 2026; `https://singersvoice.github.io` was the Enterprise org's and can go)
      - `http://localhost:5173` and `http://localhost:4173` (local dev/preview)
    - No redirect URIs are needed for the token flow.
 5. Copy the client ID (`…apps.googleusercontent.com`).

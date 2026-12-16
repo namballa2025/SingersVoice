@@ -1,6 +1,6 @@
 # Testing SingersVoice on iOS, Android and the web
 
-Live build: **https://www.singersvoice.com/** (and, while the move is on, https://singersvoice.github.io/SingersVoice/)
+Live build: **https://www.singersvoice.com/** (and, while the move is on, https://namballa2025.github.io/SingersVoice/ — the repo's own GitHub page since 11 Dec 2026)
 
 ## Install as an app
 

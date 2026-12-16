@@ -214,7 +214,7 @@ function chapterOf(c: unknown): PerformanceChapter | null {
   return { eventId, eventTitle: String(x.eventTitle ?? '').slice(0, 60), index: Math.max(0, Math.min(100_000, Math.round(Number(x.index) || 0))), kind, trackId: String(x.trackId ?? '').slice(0, 120), trackTitle: String(x.trackTitle ?? '').slice(0, 120), songEpoch: Math.max(0, Math.round(Number(x.songEpoch) || 0)), startedAt, startMs: Math.max(0, Math.round(Number(x.startMs) || 0)), ...(typeof x.songMs === 'number' && Number.isFinite(x.songMs) ? { songMs: Math.max(0, Math.round(x.songMs)) } : {}) };
 }
 
-const DEFAULT_ORIGINS = ['https://www.singersvoice.com', 'https://singersvoice.com', 'https://singersvoice.github.io', 'https://singersvoice.pages.dev', 'http://localhost:5173', 'http://localhost:4173', 'http://127.0.0.1:5173', 'http://127.0.0.1:4173'];
+const DEFAULT_ORIGINS = ['https://www.singersvoice.com', 'https://singersvoice.com', 'https://namballa2025.github.io', 'https://singersvoice.github.io', 'https://singersvoice.pages.dev', 'http://localhost:5173', 'http://localhost:4173', 'http://127.0.0.1:5173', 'http://127.0.0.1:4173'];
 /** A Cloudflare Pages preview of the site (a branch, a commit) is one of ours too. */
 const PREVIEW_ORIGIN = /^https:\/\/[a-z0-9-]+\.singersvoice\.pages\.dev$/;
 const originAllowed = (origin: string, extra: readonly string[] = []): boolean => DEFAULT_ORIGINS.includes(origin) || extra.includes(origin) || PREVIEW_ORIGIN.test(origin);
@@ -2071,7 +2071,8 @@ export function createApp(getDeps: (env: Record<string, unknown>) => Promise<App
   const billingOf = (deps: AppDeps): BillingConfig => deps.billing ?? { appUrl: 'https://www.singersvoice.com' };
   /**
    * Where Stripe sends the singer back: the app's own address when it says one (origin + base path) and the origin is one of
-   * ours — the site lives at www.singersvoice.com and, until the move is over, at singersvoice.github.io/SingersVoice/ — else
+   * ours — the site lives at www.singersvoice.com and, until the move is over, at namballa2025.github.io/SingersVoice/ (the
+   * repo's own GitHub page since 11 Dec; singersvoice.github.io was the Enterprise org's and went with it) — else
    * the service's APP_URL. Never an address from anywhere else (an open door to somebody's page).
    */
   const billingFor = (c: Context<Env>, deps: AppDeps, appUrl: unknown): BillingConfig => {

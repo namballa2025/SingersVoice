@@ -2,7 +2,7 @@
 
 A lyrics-first singing app for **iOS, Android and the web** — for everyone who lives and breathes music — one TypeScript codebase, installable as a PWA, with every
 track and take stored in the singer's **own Google Drive** (`SingersVoice/…`). The app is a static site (Cloudflare Pages at
-**www.singersvoice.com**; the GitHub page `singersvoice.github.io/SingersVoice/` while the move is on — docs/HOSTING.md); live
+**www.singersvoice.com**; the GitHub page `namballa2025.github.io/SingersVoice/` while the move is on — docs/HOSTING.md); live
 meets (up to 10 performers on stage, unlimited audience with chat) run on the `sv-control` service and the relay.
 
 **Test it now:** https://www.singersvoice.com/ — on a phone, open it in Safari (iOS) or Chrome (Android)

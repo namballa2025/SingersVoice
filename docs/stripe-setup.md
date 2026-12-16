@@ -25,7 +25,7 @@ Settings → Payments → **Payment methods**. Turn on:
 - **Cards** (Visa, Mastercard, American Express, Discover and the other networks the account offers).
 - **Link**, **Apple Pay**, **Google Pay** — wallets show in Checkout where the device and the domain
   allow: register the app's domain under Settings → Payments → Payment method domains
-  (`www.singersvoice.com`; `singersvoice.github.io` too while the GitHub page is published).
+  (`www.singersvoice.com`; `namballa2025.github.io` too while the GitHub page is published).
 - **UPI** — listed under the India section *if Stripe offers it to this account* **(verify)**: a US
   account has to be eligible and the method enabled by Stripe for it; the business category matters.
   If UPI is not listed, ask Stripe support whether the account can have it. Until then singers in

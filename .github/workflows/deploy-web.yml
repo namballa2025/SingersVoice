@@ -3,7 +3,8 @@ name: Deploy web
 # The app is built once per host and published to both, on every push to main:
 #   · Cloudflare Pages — the site at https://www.singersvoice.com (served from /; docs/HOSTING.md).
 #     Runs when the repo variable CF_PAGES_PROJECT names the Pages project (e.g. singersvoice → singersvoice.pages.dev).
-#   · GitHub Pages — https://singersvoice.github.io/SingersVoice/ (served from /SingersVoice/), kept while the move is on.
+#   · GitHub Pages — https://namballa2025.github.io/SingersVoice/ (served from /SingersVoice/), kept while the move is on
+#     (the repo's own page: it was singersvoice.github.io/SingersVoice/ while the repo lived in the Enterprise org, until 11 Dec).
 #     Set the repo variable GH_PAGES to `off` to stop publishing there.
 # Repo → Settings → Secrets and variables → Actions: variables VITE_GOOGLE_CLIENT_ID, VITE_GOOGLE_API_KEY, VITE_CONTROL_URL
 # (optional — else discovered from Cloudflare), CF_PAGES_PROJECT, GH_PAGES, VITE_CANONICAL_ORIGIN (optional: once the domain
