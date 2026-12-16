@@ -56,7 +56,7 @@ export async function deleteSoundFile(id: string): Promise<void> {
 export function applySoundFile(file: SoundSettingsFile): void {
   const mine = audioSettings.peek();
   const presets = [...mine.userPresets.filter((p) => !file.audio.userPresets.some((q) => q.id === p.id)), ...file.audio.userPresets];
-  updateAudio({ ...file.audio, userPresets: presets });
+  updateAudio({ ...file.audio, userPresets: presets, levelsV6: true }); // (a file's levels are chosen, never reset — state/settings.ts)
   updateApp({ trackDb: file.balance.trackDb, vocalDb: file.balance.vocalDb });
 }
 

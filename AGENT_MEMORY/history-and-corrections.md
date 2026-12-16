@@ -2,6 +2,15 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026, 18:14 — CI red on three pushes: the levels reset undid an imported sound file
+- The owner's GitHub mail: "CI: All jobs have failed". The run: `tracks-e2e` §7 — bob imported alice's shared sound and
+  her ears +1.5 came out 0: `parseSoundSettings` builds the file's audio over `AUDIO_SETTINGS_DEFAULTS`, whose mark
+  `levelsV6` is false on purpose, so the import carried an unset mark and `sanitizeAudio` reset the file's levels.
+- Fixed: a parsed sound file carries `levelsV6: true` (its levels are the singer's choice, never the reset's) and
+  `applySoundFile` sets it too; `sounds.test.ts` asserts it. CI's other e2es (tracks 99, signin 8, coupons 30, roles
+  100, fit, join, tv, social, load, yt-track, live-duet) run here from now on when shared code changes —
+  `verification.md`. The Deploy workflow is separate and had succeeded: the site was serving the code all along.
+
 ## 16 Dec 2026, 17:26 — Trial 14: "the app's audio not playing, the vocal not captured"; the Google session dying mid-performance
 - The owner: the app's audio inaudible, the vocal not captured, "something went wrong when I mentioned about mobile
   bug"; the Google connection timing out mid-performance ("the session should be alive until application is open").

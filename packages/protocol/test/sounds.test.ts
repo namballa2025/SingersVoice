@@ -37,6 +37,7 @@ describe('sound settings files (sounds.ts)', () => {
     expect(f.audio.monitorDb).toBe(24);
     expect(f.audio.backingGain).toBeCloseTo(EARS_TRACK_GAIN_MAX, 6); // +6 dB is the most the ears' track goes (16 Dec)
     expect((f.audio as unknown as { extra?: string }).extra).toBeUndefined();
+    expect(f.audio.levelsV6).toBe(true); // a file's levels are the singer's choice: never the one-time reset's (16 Dec 18:14)
     expect(f.balance).toEqual({ trackDb: -MIX_BALANCE_DB_MAX, vocalDb: 0 }); // ±12 dB since 16 Dec
     // A known preset and a user preset of the file's own are kept.
     const g = parseSoundSettings({ schema: SOUND_SETTINGS_SCHEMA, name: 'x', audio: { activePresetId: 'mine', userPresets: [{ id: 'mine', name: 'Mine', params: { eqHi: 2 } }] }, balance: {} })!;

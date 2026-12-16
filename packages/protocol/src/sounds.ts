@@ -77,6 +77,9 @@ export function parseSoundSettings(input: unknown): SoundSettingsFile | null {
     tempo: num(a.tempo, 0.5, 1.5, 1),
     keyShift: Math.round(num(a.keyShift, -6, 6, 0)),
     updatedAt: typeof a.updatedAt === 'string' ? a.updatedAt : '',
+    // A sound file's levels are the singer's choice: never subject to the one-time reset (16 Dec 18:14 — CI: bob imported
+    // alice's sound and her ears +1.5 came out 0, the parsed file carrying the defaults' unset mark).
+    levelsV6: true,
   };
   const b = (o.balance && typeof o.balance === 'object' ? o.balance : {}) as Partial<SoundSettingsFile['balance']>;
   return {
