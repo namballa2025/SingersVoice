@@ -17,7 +17,7 @@ export default defineConfig({
   plugins: [
     preact(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt', // 16 Dec: never a reload in the middle of a take — main.tsx applies a waiting worker when the page is free (lib/update.ts)
       includeAssets: ['brand/apple-touch-icon.png', 'brand/favicon-32.png', 'brand/sv-mark.png', 'worklets/*.js'],
       manifest: {
         name: 'SingersVoice',

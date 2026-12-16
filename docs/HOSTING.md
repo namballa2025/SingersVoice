@@ -113,6 +113,24 @@ Once sign-in works on the domain (a week or two for people to see the new addres
   page's build), then — with `VITE_CANONICAL_ORIGIN` set — lands on the domain. The app can be installed again
   from there (the old icon can be removed).
 
+## How a new build reaches an open page (16 Dec)
+
+The page registers its service worker for a PROMPT (`registerType: 'prompt'`, `apps/web/src/main.tsx`,
+`lib/update.ts`): a new worker never reloads the page by itself — an auto-updating one would do that in the middle of
+a take. Every minute, and whenever the page comes back into view, the worker is asked for an update; a waiting worker
+is applied (one reload) the moment the page is not busy — no meet, no take or show page, no save on its way — and
+otherwise waits behind a toast ("A new version of SingersVoice is ready — Update now"), then applies itself once the
+page is free. Beside the worker, the page reads `version.json` past every cache (every five minutes, on a return to
+view, and on Settings): when the site's build is ahead of the page's and the worker has not come forward within
+twenty seconds, the page takes the hard road once per build — every worker unregistered, every cache dropped, the
+page fetched afresh with a query no cache has seen. Settings › About says which build THIS PAGE is (`VITE_APP_VERSION`,
+the deployed commit) beside the site's, with Update now when they differ. GitHub Pages holds a page at its edge for
+up to ten minutes after a deploy; a page that is still behind after the hard road waits that long and tries no more.
+
+The owner's recordings of 16 Dec were made on a build two deployments old — the page had been open for hours, the
+worker's update never came, and Settings showed the server's build, not the page's. By hand: a hard reload of the
+SingersVoice tab (Ctrl+Shift+R; Cmd+Shift+R on a Mac) fetches the page past the worker and the caches.
+
 ## How the build differs per host
 
 `apps/web/scripts/postbuild.mjs`: on GitHub Pages a `404.html` copy of the app (its only way to a single-page app)

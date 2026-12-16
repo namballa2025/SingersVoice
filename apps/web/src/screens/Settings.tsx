@@ -19,6 +19,7 @@ import { DriveScopeMissingError, googleConfigured, loadGis } from '../lib/google
 import { idb, STORES } from '../lib/idb.ts';
 import { asset, go, href } from '../lib/nav.ts';
 import { bytes, isStandalone, platformName } from '../lib/platform.ts';
+import { applyUpdate, checkServerBuild, runningBuild, serverBuild, updateAvailable } from '../lib/update.ts';
 import { onSpeakers, watchOutputs } from '../lib/listening.ts';
 import { errorText, toast } from '../lib/toast.ts';
 import { account, canPublish, entitlement, isDrive, isSuperAdmin, ownsClub, profile, provider, role, setAccount, signInWithGoogle, signOut, withProvider } from '../state/session.ts';
@@ -81,10 +82,11 @@ export function Settings() {
       setCams(d.filter((x) => x.kind === 'videoinput'));
     });
     void checkControl().then(() => refreshAccount());
-    fetch(asset('version.json'))
+    fetch(asset('version.json'), { cache: 'no-store' })
       .then((r) => (r.ok ? (r.json() as Promise<Version>) : null))
       .then((v) => v && setVersion(v))
       .catch(() => undefined);
+    void checkServerBuild(); // the server's build against this page's (lib/update.ts): an update offered right here
     // A link to a section of this page (`/settings#tv`, the Home search): scrolled to once the page is up.
     if (/^#[a-z]+$/.test(location.hash)) setTimeout(() => document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' }), 80);
   }, []);
@@ -361,10 +363,19 @@ export function Settings() {
 
         <section class="card stack" id="about">
           <h2>About</h2>
-          <div class="small muted">
+          <div class="small muted" data-running-build={runningBuild}>
             SingersVoice v2 · {platformName}
-            {isStandalone ? ' · installed app' : ' · browser'} {version && `· build ${version.version} (${version.commit || 'local'})`}
+            {isStandalone ? ' · installed app' : ' · browser'} · this page is build <span class="kbd">{runningBuild.slice(0, 7)}</span>
+            {version && ` · the site serves ${version.version} (${(version.commit || 'local').slice(0, 7)})`}
           </div>
+          {updateAvailable.value && (
+            <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap" data-update-available={(serverBuild.value ?? '').slice(0, 7)}>
+              <span class="small">A newer build is on the site ({(serverBuild.value ?? '').slice(0, 7)}) — this page is still on {runningBuild.slice(0, 7)}.</span>
+              <button class="btn sm primary" onClick={() => void applyUpdate()} data-update-now>
+                Update now
+              </button>
+            </div>
+          )}
           <div class="small muted">Restore point RP1 = branch <span class="kbd">restore/RP1</span> in the GitHub repo.</div>
           <button class="btn danger sm" onClick={() => void wipe()}>
             Reset this device's data

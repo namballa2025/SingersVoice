@@ -143,6 +143,13 @@ Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subj
   screen because that is what the owner asked for, with one confirm because a 5-minute take is not thrown away by a
   mis-tap.
 
+- **Updates (16 Dec, 02:16)** — the service worker is registered for a prompt and applied only when the page is free,
+  because an auto-updating worker reloads the page the moment it takes over, and that is the middle of a take as
+  often as not; and because the owner's page sat on a build two deployments old for hours with nothing on the screen
+  to say so, the page now reads the site's build itself and, when the worker does not come forward, drops every
+  worker and cache and fetches itself afresh — once per build, never a reload loop against an edge cache that has not
+  caught up. Settings says which build THIS PAGE is; the site's build alone misled.
+
 ## Picture
 - **10 Dec — the camera is asked for 4:3 and the saved take is a quarter (not half) bigger than the show stage**
   (`cameraSize` 1440×1080 / 960×720; `SOLO_SCALE` 1.25, the crown 8 % down): a phone's 4:3 sensor asked for 16:9 cuts

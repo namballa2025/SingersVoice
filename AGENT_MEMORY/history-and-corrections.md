@@ -2,6 +2,21 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026, 02:16 — "absolutely no change": the page was two builds old (PPDTrial_10.mp4)
+- The owner's third recording (02:16, after the 0198582 push at 02:03) showed the OLD stage: no Cancel beside Finish,
+  the old Sound sheet ("I'm on speakers", "Track volume +15 dB", "Backing level 86 %"), and the ears' delay note saying
+  "3 ms is the app" — the 2.96 ms chain of f052852, not the 5.6 ms of bc6b564 nor 0198582. The 00:31 recording's
+  "41 ms" was the same build. So neither of the night's two deployments had reached the owner's page: an SPA tab that
+  is never reloaded, a service worker whose update never came, and nothing on the screen saying which build runs.
+  Nothing of the audio of those recordings says anything about the new builds.
+- Done: `lib/update.ts` + main.tsx: the worker registered for a prompt (never a reload mid-take), a waiting worker
+  applied when the page is free and offered by a toast meanwhile, the server's build read past every cache and the
+  hard road (workers and caches dropped, the page fetched afresh) when the worker does not come forward — once per
+  build; Settings › About shows THIS PAGE's build beside the site's, with Update now. `docs/HOSTING.md`.
+- Also found: the autoUpdate worker of every build before this one reloaded the page the moment a new worker took
+  over — the `busy` guard in main.tsx never ran (`onNeedRefresh` is not called in that mode); a deploy during a take
+  could have dropped the singer. Gone with the prompt mode.
+
 ## 16 Dec 2026 — the desk microphone on speakers: bangs, quiet lines cut, the track "you hear", Cancel (16DECTrial.mp4)
 - The owner (16 Dec 00:31, with 16DECTrial.mp4 and a Sound-sheet screenshot — Track volume +10.5 dB): "Lot of banging
   noises, bursting sounds, even when any keyboard key is pressed, please disable any digital operations noises to be

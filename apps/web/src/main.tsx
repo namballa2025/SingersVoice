@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { App } from './app.tsx';
 import { savesPending } from './lib/saveQueue.ts';
 import { toast } from './lib/toast.ts';
+import { applyUpdate, checkServerBuild, hardRoadTaken, serverBuild, sinceLastCheckMs, updateAvailable } from './lib/update.ts';
 import { activeMeetId } from './portals/meets/activeRoom.ts';
 import './styles/tokens.css';
 import './styles/base.css';
@@ -20,15 +21,25 @@ const root = document.getElementById('app')!;
 root.innerHTML = '';
 render(<App />, root);
 
-// Service worker: offline shell + updates. A new version is checked for every minute and applied by
-// itself the moment it is safe — never in the middle of a meet or a take (that would drop the singer
-// mid-song); then it waits with a toast and reloads once they leave.
-// Never reload under a meet, a take, a show — or a take still saving itself (it lives in memory until it is uploaded).
+// Service worker: offline shell + updates (lib/update.ts, 16 Dec). The worker is registered for a prompt, so the page
+// never reloads itself in the middle of a take; a new version is checked for every minute and whenever the page comes
+// back into view, and applied by itself the moment it is safe — never under a meet, a take, a show, or a take still
+// saving itself (it lives in memory until it is uploaded); meanwhile a toast offers it. The server's own build is
+// read too (version.json): when it is ahead and the worker does not come forward, the hard road (every worker and
+// cache dropped, the page fetched afresh).
 const busy = () => activeMeetId.value !== null || savesPending.value > 0 || /\/studio\/sing\//.test(location.pathname) || /\/publishing\/show\//.test(location.pathname);
 let updatePending = false;
+let toastShown = false;
+let registration: ServiceWorkerRegistration | null = null;
+const offer = (what: string, apply: () => void) => {
+  if (toastShown) return;
+  toastShown = true;
+  toast(`${what} — it loads by itself once you leave the stage`, 'info', 0, { label: 'Update now', onClick: apply });
+};
 const updateSW = registerSW({
   immediate: true,
   onRegisteredSW(_url, r) {
+    registration = r ?? null;
     if (r) setInterval(() => void r.update().catch(() => undefined), 60_000);
   },
   onNeedRefresh() {
@@ -37,7 +48,7 @@ const updateSW = registerSW({
       void updateSW(true);
       return;
     }
-    toast('A new version of SingersVoice is ready — it loads when you leave the meet', 'info', 0, { label: 'Update now', onClick: () => void updateSW(true) });
+    offer('A new version of SingersVoice is ready', () => void updateSW(true));
   },
   onOfflineReady() {
     toast('Ready to work offline', 'ok');
@@ -46,6 +57,27 @@ const updateSW = registerSW({
 effect(() => {
   if (updatePending && activeMeetId.value === null && !busy()) void updateSW(true);
 });
+// The server's build against this page's: asked every five minutes and when the page comes back into view; when the
+// server is ahead, the worker gets a nudge and a short while to come forward — else the hard road.
+let hardAt = 0;
+const checkBuild = async () => {
+  if (await checkServerBuild()) {
+    if (!updateAvailable.value) return;
+    void registration?.update().catch(() => undefined);
+    if (!hardAt) hardAt = Date.now() + 20_000;
+  }
+};
+setInterval(() => void checkBuild(), 5 * 60_000);
+setTimeout(() => void checkBuild(), 4000);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sinceLastCheckMs() > 60_000 && void checkBuild());
+effect(() => {
+  if (updateAvailable.value && busy() && !hardRoadTaken()) offer(`A new version of SingersVoice is ready (${(serverBuild.peek() ?? '').slice(0, 7)})`, () => void applyUpdate());
+});
+setInterval(() => {
+  // The worker had its chance (`hardAt`): the page free, the server still ahead → the hard road (once per build: a site
+  // whose edge cache lags the deploy would otherwise be reloaded every half minute).
+  if (hardAt && Date.now() > hardAt && updateAvailable.value && !updatePending && !busy() && !hardRoadTaken()) void applyUpdate();
+}, 5000);
 
 // Surface silent failures to the user instead of a frozen screen.
 window.addEventListener('unhandledrejection', (e) => {
