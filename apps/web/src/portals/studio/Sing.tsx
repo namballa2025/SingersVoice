@@ -14,7 +14,7 @@ import { FxPanel, PresetChips } from '../../components/FxPanel.tsx';
 import { IcCamera, IcCameraOff, IcDownload, IcFlip, IcHeadphones, IcHome, IcImage, IcPause, IcPlay, IcShare, IcSkipBack, IcSliders, IcStop, IcTv, IcZoom } from '../../components/icons.tsx';
 import { KaraokeVideo } from '../../components/KaraokeVideo.tsx';
 import { CueDeck, LyricsPanel } from '../../components/LyricsPanel.tsx';
-import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice } from '../../components/MicStatus.tsx';
+import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice, SilentMicNotice } from '../../components/MicStatus.tsx';
 import { EarsDelayNote, EarsLevel, EarsTrack, ListeningChip, ListeningChoice, MixBalance } from '../../components/MixBalance.tsx';
 import { SeekBar } from '../../components/SeekBar.tsx';
 import { SoundSettingsPanel, VoicePreview } from '../../components/SoundPreview.tsx';
@@ -27,7 +27,7 @@ import { catalogAvailable, isSameTrack, myCatalogUserId, pullCatalogTrack, searc
 import { ensureRegistered, recordAccess } from '../../lib/registry.ts';
 import { go, href } from '../../lib/nav.ts';
 import { isIOS, keepAwake } from '../../lib/platform.ts';
-import { monitorOn, onSpeakers, watchOutputs } from '../../lib/listening.ts';
+import { aecOn, monitorOn, onSpeakers, watchOutputs } from '../../lib/listening.ts';
 import { inviteOf, invitePerformance, inviteShow, JoinLayers, joinOfTake, loadInvite, type JoinMaterial } from '../../lib/joins.ts';
 import { shareOrCopy } from '../../lib/download.ts';
 import { buildManifest, saveTake as persistTake, type TakeResult } from '../../lib/takes.ts';
@@ -358,18 +358,19 @@ export function Sing(props: { id?: string; joinId?: string }) {
     show.setBackground(item ?? null, backgroundSrc(item));
   }, [app.backgroundId, bgItems.length, myBgItems]);
 
-  // Apply FX whenever settings change — and the listening (16 Dec): on speakers Hear myself is off and echo cancellation on.
+  // Apply FX whenever settings change — and the listening (16 Dec): on speakers Hear myself is off, and echo cancellation only when switched on.
+  const aec = aecOn.value;
   useEffect(() => {
     const e = engineRef.current;
     if (!e) return;
     e.applyFx(audio.params);
     e.setMonitor(monitorOn.peek());
-    e.setSpeakers(speakers);
+    e.setSpeakers(aec);
     e.setMonitorLevel(audio.monitorDb);
     e.player?.setGain(audio.backingGain);
     e.player?.setTempo(join ? 1 : audio.tempo); // a join sings the show as it was sung: no tempo, no key shift
     e.player?.setKeyShift(join ? 0 : audio.keyShift);
-  }, [audio, join, speakers]);
+  }, [audio, join, speakers, aec]);
 
   // Camera on/off follows settings while on stage — never for an audio-only account (roles.ts): its takes carry the voice alone.
   const videoAllowed = role.value !== 'audio'; // a solo take with a picture is everyone's; only an audio-only role has none
@@ -783,6 +784,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
             onOpenSound={() => setFxOpen(true)}
           />
           <NoisyMicNotice engine={engine} />
+          <SilentMicNotice engine={engine} />
           {phase === 'countdown' && app.countIn && (
             <span class="chip ok" data-count-along>
               Say 3 · 2 · 1 with the clicks — that times your earphones for the recording

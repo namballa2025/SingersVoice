@@ -7,6 +7,7 @@ import { savesPending } from './lib/saveQueue.ts';
 import { toast } from './lib/toast.ts';
 import { applyUpdate, checkServerBuild, hardRoadTaken, serverBuild, sinceLastCheckMs, updateAvailable } from './lib/update.ts';
 import { activeMeetId } from './portals/meets/activeRoom.ts';
+import { levelsReset } from './state/settings.ts';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/screens.css';
@@ -22,6 +23,8 @@ const root = document.getElementById('app')!;
 root.innerHTML = '';
 debugLog.install(); // the session log (lib/debugLog.ts, 16 Dec): errors, toasts, settings and the listening state from here on
 render(<App />, root);
+// 16 Dec (late): every sound level back to its default once (state/settings.ts levelsV6) — said plainly, once.
+if (levelsReset.value) setTimeout(() => toast('Your sound levels were put back to the defaults — the voice in your ears, the track, the recording balance and the voice effects\' in/out gains had been pushed to their limits while the voice was being muted; that muting is fixed (echo cancellation is off unless you switch it on).', 'info', 15000), 1500);
 
 // Service worker: offline shell + updates (lib/update.ts, 16 Dec). The worker is registered for a prompt, so the page
 // never reloads itself in the middle of a take; a new version is checked for every minute and whenever the page comes

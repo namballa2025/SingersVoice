@@ -642,8 +642,24 @@ try {
     await page.locator('button', { hasText: 'Finish' }).waitFor({ timeout: 30000 });
     await wait(2500);
     const sp = await page.evaluate(() => ({ chip: document.querySelector('[data-listening-chip]')?.dataset.listeningChip, aec: window.__svEngine.inputInfo.value?.echoCancellation ?? null, hear: document.querySelector('[data-hear-myself]')?.dataset.hearMyself, hearDisabled: document.querySelector('[data-hear-myself]')?.disabled, monitorGain: window.__svEngine.monitor.gain.value, aecWanted: window.__svEngine.aecWanted }));
-    check(sp.chip === 'speakers' && sp.aec === true && sp.aecWanted === true, `on speakers: the chip says speakers, the microphone captured with echo cancellation (AEC ${sp.aec})`);
+    check(sp.chip === 'speakers' && sp.aec === false && sp.aecWanted === false, `on speakers: the chip says speakers, the microphone captured WITHOUT echo cancellation (16 Dec late: the browser's canceller thins the voice while the music plays — a switch, off by default; AEC ${sp.aec})`);
     check(sp.hear === 'off' && sp.hearDisabled === true && sp.monitorGain < 0.01, `…and Hear myself off and out of reach (button ${sp.hear}, disabled ${sp.hearDisabled}; the monitor at ${sp.monitorGain.toFixed(3)}) though the setting is on`);
+    // The echo-cancellation switch on the Sound sheet (speakers only): ticked, the microphone is captured again with it; unticked, without.
+    await page.getByRole('button', { name: 'Sound' }).click();
+    await page.locator('[data-echo-cancel] input').waitFor({ timeout: 10000 });
+    await page.locator('[data-echo-cancel] input').check();
+    const aecOn = await until(async () => {
+      const r = await page.evaluate(() => ({ aec: window.__svEngine.inputInfo.value?.echoCancellation ?? null, wanted: window.__svEngine.aecWanted, setting: JSON.parse(localStorage.getItem('sv.settings.app') || '{}').echoCancel, sw: document.querySelector('[data-echo-cancel]')?.dataset.echoCancel }));
+      return r.aec === true && r.wanted === true ? r : null;
+    }, 15000);
+    check(aecOn !== null && aecOn.setting === true && aecOn.sw === 'on', `the echo-cancellation switch ticked: the microphone captured again with it (${JSON.stringify(aecOn)})`);
+    await page.locator('[data-echo-cancel] input').uncheck();
+    const aecOff = await until(async () => {
+      const r = await page.evaluate(() => ({ aec: window.__svEngine.inputInfo.value?.echoCancellation ?? null, wanted: window.__svEngine.aecWanted, setting: JSON.parse(localStorage.getItem('sv.settings.app') || '{}').echoCancel }));
+      return r.aec === false && r.wanted === false ? r : null;
+    }, 15000);
+    check(aecOff !== null && aecOff.setting === false, `…unticked: without it again (${JSON.stringify(aecOff)})`);
+    await page.keyboard.press('Escape');
     await page.locator('[data-listening-chip]').click(); // "I'm on headphones"
     const hp = await until(async () => {
       const r = await page.evaluate(() => ({ chip: document.querySelector('[data-listening-chip]')?.dataset.listeningChip, aec: window.__svEngine.inputInfo.value?.echoCancellation ?? null, hear: document.querySelector('[data-hear-myself]')?.dataset.hearMyself, monitorGain: window.__svEngine.monitor.gain.value, choice: JSON.parse(localStorage.getItem('sv.settings.app') || '{}').output }));
@@ -657,6 +673,13 @@ try {
       return r.report && r.report.refDb > -60 && r.report.micDb > -70 ? r : null; // a report with the song playing and the voice in the microphone
     }, 25000);
     check(loop !== null && loop.report.corr < 0.2 && loop.heard === null && loop.chip === 'headphones', `the loop watch hears nothing of the speakers in this microphone: correlation ${loop?.report?.corr} at ${loop?.report?.lagMs} ms (the top of the band ${loop?.report?.hf}; the track at ${loop?.report?.refDb} dBFS, the microphone at ${loop?.report?.micDb}), the chip still ${loop?.chip}${loop?.heard ? ` · ${loop.heard}` : ''}`);
+    // The loop look (16 Dec late): Hear myself on, the voice monitor going out — no room between them here, so the verdict
+    // (audio/loopVerdict.ts) never hears a loop; the reading itself may touch a note's own period, which is why it is a verdict.
+    const selfLook = await until(async () => {
+      const r = await page.evaluate(() => ({ report: window.__svEngine.loopReport.value, monitor: window.__svEngine.monitor.gain.value, roars: window.__svEngine.roars.value }));
+      return r.report && r.report.selfDb > -70 && r.monitor > 0.5 ? r : null; // (a report with the monitor's voice in it)
+    }, 25000);
+    check(selfLook !== null && selfLook.roars === 0, `…and the loop look hears no loop in it with Hear myself on: self ${selfLook?.report?.self} at ${selfLook?.report?.selfLagMs} ms (the monitor's top band at ${selfLook?.report?.selfDb} dBFS), ${selfLook?.roars} loops heard`);
     await page.locator('[data-cancel-take]').click();
     await page.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
     await page.goto(url(`/studio/sing/${trackId}`), { waitUntil: 'networkidle' });

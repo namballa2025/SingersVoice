@@ -2,6 +2,26 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026, 06:29 — the first two session logs read: the levels at their limits, echo cancellation muting the voice, the breaker wrong, the trim's memory, a muted microphone (Trial13.mp4)
+- The owner: "horrible output, please check the recording and as well as logs — please inspect where the issue is,
+  why the vocals failing. I suggest you can go back to the restore point what went wrong and get the fix from there too."
+- What the logs showed (`audio-modes.md` "16 Dec 2026, 06:29"): every level at its limit (the voice in the ears
+  +19.5 dB, the track +6, the balance +12 / +12, the chain +8.5 out) — the ears' limiter crushing the sum, which was
+  Trial 13's "cracking" (no loop: the microphone at −55 dBFS with the track at −12); echo cancellation muting the
+  voice in the mix (−27…−55 dBFS RMS with it, −9 without); the level breaker firing on the owner's own loud line (no
+  speakers in the room) and cutting Hear myself mid-take; the trim remembered low after a thump and a soft line never
+  reaching the gate; the microphone going silent after a tap (a QuadCast mutes on its top).
+- Done: `levelsV6` (every level back to its default once, the ears' voice ±12); echo cancellation a switch, off by
+  default; the level breaker replaced by the loop look (the microphone against the voice monitor, top of the band,
+  8–140 ms; clean readings or a change of pitch); the leveller's singing line −42 and the trim remembered on climbs
+  only; the silent-microphone notice.
+- Corrections during the work: the loop look's first cut read the monitor at lags to 250 ms and a held note matched
+  itself at its vibrato's cycle (177 ms, 0.69); the range stops at 140 ms now and the verdict asks for clean readings
+  or moving pitch. The breaker's premise ("the chain's rider holds a voice near −16 dBFS RMS") ignored the chain's
+  output gain the singer can set.
+- Not done: a rollback to the 15 Dec restore point (the owner's suggestion) — the logs name the causes; the fixes are
+  targeted; the earlier state had the static and the whine and no speakers handling.
+
 ## 16 Dec 2026, 05:40 — Trial12.mp4: the roar from the track's first beat; the session log asked for
 - The owner: "PC output is at its worst — looks like the audio is cracking the moment track started, and its
   reflecting on vocal feed too"; "create a log for every session and download in drive with trial_version_date_time

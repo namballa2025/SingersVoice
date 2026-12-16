@@ -22,6 +22,7 @@ const fakeStorage = {
 (globalThis as { sessionStorage?: unknown }).sessionStorage = fakeStorage;
 (globalThis as { document?: unknown }).document = { documentElement: { style: { setProperty: () => undefined }, dataset: {} } };
 const { LOOP_CORR, LOOP_HF_CORR, LOOP_HITS, LOOP_LAG_AGREE_MS } = await import('../src/audio/engine.ts');
+const { judgeSelf, SELF_CORR, SELF_EMPTY } = await import('../src/audio/loopVerdict.ts');
 
 const RATE = 48000;
 const BLOCK = 128;
@@ -35,6 +36,9 @@ interface Report {
   hfDb: number;
   refDb: number;
   micDb: number;
+  self: number;
+  selfLagMs: number;
+  selfDb: number;
 }
 interface Processor {
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
@@ -51,8 +55,8 @@ function loadWatch() {
   const fn = new Function('AudioWorkletProcessor', 'registerProcessor', src);
   fn(AudioWorkletProcessor, (_n: string, c: typeof registered) => (registered = c));
   const proc = new registered();
-  const run = (ref: Float32Array, mic: Float32Array): Report[] => {
-    for (let i = 0; i + BLOCK <= ref.length; i += BLOCK) proc.process([[ref.subarray(i, i + BLOCK)], [mic.subarray(i, i + BLOCK)]], [[new Float32Array(BLOCK)]]);
+  const run = (ref: Float32Array, mic: Float32Array, mon?: Float32Array): Report[] => {
+    for (let i = 0; i + BLOCK <= ref.length; i += BLOCK) proc.process([[ref.subarray(i, i + BLOCK)], [mic.subarray(i, i + BLOCK)], mon ? [mon.subarray(i, i + BLOCK)] : []], [[new Float32Array(BLOCK)]]);
     return reports;
   };
   return { run, reports };
@@ -122,6 +126,49 @@ function singerInTune(n: number, dbfs: number, lateMs: number): Float32Array {
   }
   return scaleTo(out, dbfs);
 }
+/** A sung line with its brightness: harmonics to the 24th on 180 Hz with vibrato, a consonant (a burst of noise) every 0.4 s. */
+function brightVoice(n: number, dbfs: number): Float32Array {
+  const out = new Float32Array(n);
+  let ph = 0;
+  let s = 5;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE;
+    ph += (2 * Math.PI * 180 * (1 + 0.03 * Math.sin(2 * Math.PI * 5.5 * t))) / RATE;
+    let v = 0;
+    for (let h = 1; h <= 24; h++) v += Math.sin(ph * h) / Math.pow(h, 0.8);
+    v *= 0.6 + 0.4 * Math.sin(2 * Math.PI * 0.7 * t);
+    const sinceC = t % 0.4;
+    if (sinceC < 0.05) {
+      s = (s * 1103515245 + 12345) & 0x7fffffff;
+      v += 2 * Math.exp(-sinceC / 0.02) * (s / 0x40000000 - 1);
+    }
+    out[i] = v;
+  }
+  return scaleTo(out, dbfs);
+}
+/** The voice monitor as it leaves the chain: the voice 6 ms later with a little of a room on it (a reverb's early reflections at 11, 23 and 37 ms, each quieter). */
+function monitorOf(voice: Float32Array): Float32Array {
+  const out = new Float32Array(voice.length);
+  const taps: Array<[number, number]> = [
+    [6, 1],
+    [17, 0.3],
+    [29, 0.2],
+    [43, 0.12],
+  ];
+  for (const [ms, g] of taps) {
+    const d = sec(ms / 1000);
+    for (let i = d; i < voice.length; i++) out[i] = out[i]! + g * voice[i - d]!;
+  }
+  return out;
+}
+const delayed = (x: Float32Array, ms: number, db: number): Float32Array => {
+  const d = sec(ms / 1000);
+  const out = new Float32Array(x.length);
+  const g = Math.pow(10, db / 20);
+  for (let i = d; i < x.length; i++) out[i] = g * x[i - d]!;
+  return out;
+};
+const clipped = (x: Float32Array, gain: number): Float32Array => x.map((v) => Math.max(-0.9, Math.min(0.9, v * gain)));
 function hiss(n: number, dbfs: number): Float32Array {
   const out = new Float32Array(n);
   let s = 7;
@@ -218,6 +265,75 @@ describe("'sv-loop-watch' worklet", () => {
     const reports = w.run(m, add(singerInTune(n, -20, 30), hiss(n, -50)));
     for (const r of reports) expect(r.hf).toBeLessThan(LOOP_HF_CORR);
     expect(hitsInARow(reports).confirmed).toBe(0);
+  });
+
+  /** The engine's verdict (audio/loopVerdict.ts) over the reports, each read with the gate's word on that second and the pitch. */
+  function selfVerdict(reports: Report[], voicedFrac: number | ((i: number) => number), hz: number | ((i: number) => number)): { loops: number; lags: number[] } {
+    let state = SELF_EMPTY;
+    let loops = 0;
+    const lags: number[] = [];
+    reports.forEach((r, i) => {
+      const v = judgeSelf(state, { self: r.self, selfLagMs: r.selfLagMs, selfDb: r.selfDb, micDb: r.micDb, voicedFrac: typeof voicedFrac === 'number' ? voicedFrac : voicedFrac(i), hz: typeof hz === 'number' ? hz : hz(i) });
+      state = v.state;
+      if (v.loop) {
+        loops++;
+        lags.push(r.selfLagMs);
+      }
+    });
+    return { loops, lags };
+  }
+
+  it("Hear myself on headphones, a held note: the monitor is the voice itself 6 ms later — the loop look may read the note's own period, and the verdict says nothing (one pitch, the voice heard throughout)", () => {
+    const n = sec(6);
+    const v = brightVoice(n, -20);
+    const w = loadWatch();
+    const reports = w.run(music(n, -20), add(v, hiss(n, -50)), monitorOf(v));
+    expect(reports.length).toBeGreaterThanOrEqual(4);
+    for (const r of reports) expect(r.selfDb).toBeGreaterThan(-70); // the monitor's brightness is there to be read
+    expect(selfVerdict(reports, 1, 180).loops).toBe(0);
+  });
+
+  it('the loop: the monitor back in the microphone 45 ms later, 6 dB down, under the voice — found at 45 ms; the verdict comes clean between phrases, or over a change of pitch while singing', () => {
+    const n = sec(6);
+    const v = brightVoice(n, -20);
+    const mon = monitorOf(v);
+    const w = loadWatch();
+    const reports = w.run(music(n, -20), add(v, delayed(mon, 45, -6), hiss(n, -50)), mon);
+    const strong = reports.filter((r) => r.self >= SELF_CORR);
+    expect(strong.length).toBeGreaterThanOrEqual(2);
+    for (const r of strong) expect(Math.abs(r.selfLagMs - 45)).toBeLessThanOrEqual(6);
+    // (the gate heard no voice on two of those seconds — a rest, a breath: clean)
+    const clean = selfVerdict(reports, (i) => (i < 2 ? 0.1 : 1), 180);
+    expect(clean.loops).toBeGreaterThanOrEqual(1);
+    expect(Math.abs(clean.lags[0]! - 45)).toBeLessThanOrEqual(6);
+    // (singing throughout, the pitch moving from note to note: the lag stays)
+    const sung = selfVerdict(reports, 1, (i) => [180, 220, 196, 247, 180, 262][i % 6]!);
+    expect(sung.loops).toBeGreaterThanOrEqual(1);
+    // (singing one held note throughout: nothing said — it could be the note)
+    expect(selfVerdict(reports, 1, 180).loops).toBe(0);
+  });
+
+  it('a saturated roar: the microphone is the monitor back, clipped, the voice buried — found at its lag; the verdict says so even voiced on one pitch (the microphone pinned near full scale, the match near one)', () => {
+    const n = sec(6);
+    const v = brightVoice(n, -20);
+    const mon = monitorOf(v);
+    const w = loadWatch();
+    const reports = w.run(music(n, -20), clipped(add(v, delayed(mon, 60, 6)), 4), mon);
+    const strong = reports.filter((r) => r.self >= SELF_CORR);
+    expect(strong.length).toBeGreaterThanOrEqual(2);
+    for (const r of strong) expect(Math.abs(r.selfLagMs - 60)).toBeLessThanOrEqual(6);
+    for (const r of strong) expect(r.micDb).toBeGreaterThan(-9);
+    expect(selfVerdict(reports, 0.2, 0).loops).toBeGreaterThanOrEqual(1);
+    expect(selfVerdict(reports, 1, 180).loops).toBeGreaterThanOrEqual(1);
+  });
+
+  it('a loud held note on headphones (−12 dBFS RMS, a shout) is no roar: the microphone is not pinned, the verdict says nothing', () => {
+    const n = sec(6);
+    const v = brightVoice(n, -12);
+    const w = loadWatch();
+    const reports = w.run(music(n, -20), add(v, hiss(n, -50)), monitorOf(v));
+    for (const r of reports) expect(r.micDb).toBeLessThan(-9);
+    expect(selfVerdict(reports, 1, 180).loops).toBe(0);
   });
 
   it('the track silent (nothing playing yet): nothing is read — 0 at no lag, the reference at −120 dB', () => {

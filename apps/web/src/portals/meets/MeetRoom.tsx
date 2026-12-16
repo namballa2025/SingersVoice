@@ -38,14 +38,14 @@ import { shareOrCopy } from '../../lib/download.ts';
 import { href, safeHref } from '../../lib/nav.ts';
 import { isIOS, keepAwake } from '../../lib/platform.ts';
 import { debugLog } from '../../lib/debugLog.ts';
-import { monitorOn, onSpeakers, watchOutputs } from '../../lib/listening.ts';
+import { aecOn, monitorOn, onSpeakers, watchOutputs } from '../../lib/listening.ts';
 import { errorText, toast } from '../../lib/toast.ts';
 import { canPublish as canPublishSignal } from '../../state/session.ts';
 import { appSettings, audioSettings, updateApp, updateAudio } from '../../state/settings.ts';
 import { Camera } from '../../video/camera.ts';
 import { openMicWithCamera, restartCamera, releaseMicAfterSong } from '../../video/capture.ts';
 import { filmSound, type MeetRecorder } from '../../video/meetRecorder.ts';
-import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice } from '../../components/MicStatus.tsx';
+import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice, SilentMicNotice } from '../../components/MicStatus.tsx';
 import { SaveStatus } from '../../components/SaveStatus.tsx';
 import { NoticeCenter } from '../../components/NoticeCenter.tsx';
 import { useStageNotices } from './stageNotices.ts';
@@ -72,10 +72,11 @@ export function MeetRoom(props: { id: string }) {
   const meet = snap?.meet ?? null;
   // Speakers or headphones changed (the lobby's choice, the chip, a device coming or going): the microphone follows at once.
   const roomSpeakers = onSpeakers.value;
+  const roomAec = aecOn.value;
   useEffect(() => {
-    engineRef.current?.setSpeakers(roomSpeakers);
+    engineRef.current?.setSpeakers(roomAec);
     engineRef.current?.setMonitor(monitorOn.peek());
-  }, [roomSpeakers]);
+  }, [roomSpeakers, roomAec]);
 
   useEffect(() => {
     if (!controlConfigured.value) return;
@@ -1082,13 +1083,14 @@ function LiveStage(props: {
   const pauseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const speakers = onSpeakers.value;
+  const aec = aecOn.value;
   useEffect(() => {
     engine.applyFx(audio.params);
     engine.setMonitor(monitorOn.peek()); // never on speakers (16 Dec)
-    engine.setSpeakers(speakers);
+    engine.setSpeakers(aec); // echo cancellation only when switched on (16 Dec late)
     engine.setMonitorLevel(audio.monitorDb);
     engine.player?.setGain(audio.backingGain);
-  }, [audio, speakers]);
+  }, [audio, speakers, aec]);
 
   // The room's stage (camera, cut-out, mesh) is already running since the lobby; here it stands in its own strip under the lyrics, the singers filling it as on the lobby stage.
   const camOn = stage.camOn;
@@ -1309,6 +1311,7 @@ function LiveStage(props: {
           <ListeningChip />
           <PhoneMicNotice engine={engine} onPicked={() => void reopenMic(engine, camera)} onOpenSound={() => setFxOpen(true)} />
           <NoisyMicNotice engine={engine} />
+          <SilentMicNotice engine={engine} />
           <NoticeCenter open="below" />
           <SaveStatus compact />
         </section>

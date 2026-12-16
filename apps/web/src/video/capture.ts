@@ -12,7 +12,7 @@
  */
 import { micConstraints, type AudioEngine } from '../audio/engine.ts';
 import { isIOS } from '../lib/platform.ts';
-import { monitorOn, onSpeakers, refreshOutputGuess } from '../lib/listening.ts';
+import { aecOn, monitorOn, refreshOutputGuess } from '../lib/listening.ts';
 import { appSettings, audioSettings } from '../state/settings.ts';
 import type { Camera } from './camera.ts';
 import { cameraSize } from './enhance.ts';
@@ -20,7 +20,7 @@ import { cameraSize } from './enhance.ts';
 /** The microphone the saved settings ask for. */
 const wantedMic = () => {
   const app = appSettings.peek();
-  return micConstraints(app.audioInputId || undefined, onSpeakers.peek());
+  return micConstraints(app.audioInputId || undefined, aecOn.peek());
 };
 
 /**
@@ -43,7 +43,7 @@ export async function openMicWithCamera(engine: AudioEngine, camera: Camera): Pr
   if (combined && !adopt) camera.close();
   const video = await engine.openMic({
     deviceId: app.audioInputId || undefined,
-    echoCancellation: onSpeakers.peek(), // speakers: the room's music taken back out of the microphone (lib/listening.ts)
+    echoCancellation: aecOn.peek(), // speakers with the singer's echo-cancellation switch on (lib/listening.ts; off by default: the canceller thins the voice)
     adopt,
     video:
       combined && !adopt

@@ -10,8 +10,8 @@
 import { EARS_TRACK_GAIN_MAX, EARS_TRACK_GAIN_MIN } from '@singersvoice/protocol';
 import { MIX_BALANCE_MAX, MIX_BALANCE_MIN, MIX_STEP_DB, MIX_TRACK_DEFAULT_DB, MIX_VOCAL_DEFAULT_DB } from '../audio/gain.ts';
 import type { AudioEngine } from '../audio/engine.ts';
-import { monitorOn, onSpeakers, outputGuess, setOutput, speakersHeard } from '../lib/listening.ts';
-import { appSettings, audioSettings, updateApp, updateAudio } from '../state/settings.ts';
+import { monitorOn, onSpeakers, outputGuess, setEchoCancel, setOutput, speakersHeard } from '../lib/listening.ts';
+import { appSettings, audioSettings, EARS_DB_MAX, EARS_DB_MIN, updateApp, updateAudio } from '../state/settings.ts';
 import { IcHeadphones, IcSpeaker } from './icons.tsx';
 
 /** +1.6 dB, −3 dB, 0 dB: one decimal where there is one. */
@@ -109,9 +109,10 @@ export function EarsTrack(props: { compact?: boolean }) {
 }
 
 /**
- * Speakers or headphones (16 Dec, lib/listening.ts): the singer's word, over the browser's guess. On speakers the music
- * is kept out of the recording by echo cancellation and Hear myself is off; on headphones the cleanest voice, Hear myself
- * the singer's. Two plain buttons; the one in force is lit, and the line under them says what follows.
+ * Speakers or headphones (16 Dec, lib/listening.ts): the singer's word, over the browser's guess. On speakers Hear
+ * myself is off (the loop) and the browser's echo cancellation is a plain switch, off by default (it thins the voice
+ * while the music plays); on headphones the cleanest voice, Hear myself the singer's. Two plain buttons; the one in
+ * force is lit, and the line under them says what follows.
  */
 export function ListeningChoice(props: { compact?: boolean }) {
   const output = appSettings.value.output;
@@ -134,9 +135,17 @@ export function ListeningChoice(props: { compact?: boolean }) {
       {!props.compact && (
         <span class="small muted">
           {speakers
-            ? 'Speakers: the music is kept out of your recording (echo cancellation) and Hear myself is off — you hear your own voice in the room.'
-            : 'Headphones: the cleanest voice (no echo cancellation); Hear myself is yours to switch on. If the microphone hears your speakers anyway, the stage switches to speakers by itself.'}
+            ? 'Speakers: Hear myself is off (your voice out of the speakers would come back into the microphone) — you hear yourself in the room. The music reaches the microphone a little; your voice stays whole.'
+            : 'Headphones: the cleanest voice; Hear myself is yours to switch on. If the microphone hears your speakers anyway, the stage switches to speakers by itself.'}
         </span>
+      )}
+      {speakers && (
+        <label class="row small" style="gap:8px;align-items:center" data-echo-cancel={appSettings.value.echoCancel ? 'on' : 'off'}>
+          <input type="checkbox" checked={appSettings.value.echoCancel} onChange={(e) => setEchoCancel((e.currentTarget as HTMLInputElement).checked)} />
+          <span>
+            Echo cancellation <span class="muted">— keeps the music out of the recording, but the browser's canceller also takes your voice for an echo while the music plays and thins or mutes it. Off unless the music in your recording bothers you more than that.</span>
+          </span>
+        </label>
       )}
     </div>
   );
@@ -147,15 +156,14 @@ export function ListeningChip() {
   const speakers = onSpeakers.value;
   const heard = speakersHeard.value;
   return (
-    <button class={`chip ${heard ? 'warn' : ''}`} type="button" data-listening-chip={speakers ? 'speakers' : 'headphones'} data-listening-heard={heard ? heard.how : undefined} title={heard ? `The microphone hears your speakers (${heard.how === 'roar' ? 'a feedback loop was stopped' : `${heard.lagMs} ms`}): Hear myself is off and echo cancellation on. Tap only if you are really on headphones.` : speakers ? "On speakers: the music is kept out of your recording, Hear myself is off. Tap if you're on headphones." : "On headphones: Hear myself is yours. Tap if you're on speakers."} onClick={() => setOutput(speakers ? 'headphones' : 'speakers')}>
+    <button class={`chip ${heard ? 'warn' : ''}`} type="button" data-listening-chip={speakers ? 'speakers' : 'headphones'} data-listening-heard={heard ? heard.how : undefined} title={heard ? `The microphone hears your speakers (${heard.how === 'roar' ? 'a feedback loop was stopped' : `${heard.lagMs} ms`}): Hear myself is off. Tap only if you are really on headphones.` : speakers ? "On speakers: Hear myself is off (it would feed back). Tap if you're on headphones." : "On headphones: Hear myself is yours. Tap if you're on speakers."} onClick={() => setOutput(speakers ? 'headphones' : 'speakers')}>
       {speakers ? <IcSpeaker size={14} /> : <IcHeadphones size={14} />} {speakers ? (heard ? 'speakers · heard' : 'speakers') : 'headphones'}
     </button>
   );
 }
 
 /** The ears' own range (dB) and its default: the performer level (loudness.ts PERFORMER_MONITOR, about half as loud as the published voice). */
-export const EARS_DB_MIN = -24;
-export const EARS_DB_MAX = 24;
+export { EARS_DB_MAX, EARS_DB_MIN };
 export const EARS_DEFAULT_DB = 0;
 
 /**

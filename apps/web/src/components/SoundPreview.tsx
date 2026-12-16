@@ -21,7 +21,7 @@ import { getEngine, type AudioEngine } from '../audio/engine.ts';
 import { MixBus } from '../audio/mixBus.ts';
 import { applySoundFile, deleteSoundFile, listSharedSounds, listSoundFiles, loadSharedSound, loadSoundFile, mySoundUserId, saveSoundFile, shareSoundFile, soundSharingAvailable, unshareSoundFile } from '../lib/sounds.ts';
 import type { SoundSettingsEntry } from '../lib/storage/types.ts';
-import { onSpeakers } from '../lib/listening.ts';
+import { aecOn } from '../lib/listening.ts';
 import { errorText, toast } from '../lib/toast.ts';
 import { isDrive } from '../state/session.ts';
 import { appSettings, audioSettings, saveSettingsNow, settingsSaved } from '../state/settings.ts';
@@ -60,7 +60,7 @@ export function VoicePreview(props: { /** The stage's engine (its microphone, wh
       let openedHere = false;
       if (!engine.micOpen.value) {
         const a = appSettings.peek();
-        await engine.openMic({ deviceId: a.audioInputId || undefined, echoCancellation: onSpeakers.peek() });
+        await engine.openMic({ deviceId: a.audioInputId || undefined, echoCancellation: aecOn.peek() });
         openedHere = true;
       }
       engine.applyFx(audioSettings.peek().params);

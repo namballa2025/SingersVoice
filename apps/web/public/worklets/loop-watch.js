@@ -8,6 +8,16 @@
 // speakers with the page sure it was on headphones, Hear myself feeding the speakers into the microphone into the
 // speakers, a roar.
 //
+// Input 2 (16 Dec, later) is the voice monitor as it goes to the speakers — the third look, THE LOOP ITSELF: the
+// microphone correlated with the monitor's output in the top of the band at lags of 8 ms and more (the chain holds
+// the voice by 6 ms, so the microphone always matches the monitor at a NEGATIVE lag; the chain's reverb and delays
+// come after the voice too). A positive lag can only be the room: the voice out of the speakers back into the
+// microphone — the loop — whether the track is in it or not (a saturated roar is mostly its own recirculation, and
+// the track look has nothing to find in it). A held note does match itself a period on (and at its vibrato's cycle,
+// 170–250 ms, which the lag range stops short of): audio/loopVerdict.ts takes a reading clean when no voice was heard
+// that second, or when the lag stays while the pitch moves. Reported as `self` (the correlation), `selfLagMs`,
+// `selfDb` (the monitor's level in that band).
+//
 // Two looks at the same second. THE WHOLE BAND: both inputs low-passed and decimated to 4 kHz (the music's and the
 // voice's energy; a twelfth of the work) and kept for 1.4 s; every second the last second of the microphone is
 // correlated with the track at every lag from 5 to 400 ms — normalized by the energy really under each lag's window, so
@@ -35,6 +45,10 @@ const HF_WINDOW = 0.25; // s correlated in the top band
 const HF_LOW_PASS_HZ = 5000; // before its decimation
 const HF_HIGH_PASS_HZ = 2500; // its floor (fourth order): nothing a singer holds a phase in, and a melody's harmonics well under it
 const HF_AROUND_MS = 2; // the top band is read at the whole band's lag and this far either side
+const SELF_MIN_LAG_MS = 8; // the loop look: the microphone against the voice monitor, from this lag (the chain's hold is 6 ms)…
+const SELF_MAX_LAG_MS = 140; // …to this (a speaker's output and the room; under a vibrato's own cycle, 170–250 ms, where a held note matches itself)
+const SELF_WINDOW = 0.2; // s correlated
+const SELF_LAGS_PER_BLOCK = 24;
 
 /** A biquad (direct form I) from its normalized coefficients. */
 function biquad(b0, b1, b2, a1, a2) {
@@ -104,6 +118,15 @@ class SvLoopWatchProcessor extends AudioWorkletProcessor {
     this.hfDecCount = 0;
     this.hfWin = Math.round(HF_WINDOW * this.hfRate);
     this.hfAround = Math.round((HF_AROUND_MS / 1000) * this.hfRate);
+    // The loop look: the voice monitor in the top of the band, its own ring (the microphone's top-band ring is shared).
+    this.selfLen = Math.round((SELF_WINDOW + SELF_MAX_LAG_MS / 1000) * this.hfRate) + 1;
+    this.selfRef = new Float32Array(this.selfLen);
+    this.selfPos = 0;
+    this.selfLpRef = lowPass(HF_LOW_PASS_HZ, sampleRate);
+    this.selfHpRef = [highPass(HF_HIGH_PASS_HZ, this.hfRate), highPass(HF_HIGH_PASS_HZ, this.hfRate)];
+    this.selfWin = Math.round(SELF_WINDOW * this.hfRate);
+    this.selfMinLag = Math.round((SELF_MIN_LAG_MS / 1000) * this.hfRate);
+    this.selfMaxLag = Math.round((SELF_MAX_LAG_MS / 1000) * this.hfRate);
     // A measurement in progress: snapshots of the rings (the reference's energy summed up to every index, so that the
     // energy under any lag's window is one subtraction), the lag reached, the best so far.
     this.snapRef = new Float32Array(this.ringLen);
@@ -112,6 +135,9 @@ class SvLoopWatchProcessor extends AudioWorkletProcessor {
     this.snapHfRef = new Float32Array(this.hfLen);
     this.snapHfMic = new Float32Array(this.hfLen);
     this.hfSum = new Float64Array(this.hfLen + 1);
+    this.snapSelfRef = new Float32Array(this.selfLen);
+    this.snapSelfMic = new Float32Array(this.selfLen); // the microphone's top band, the last selfLen samples (unrolled from the shared ring)
+    this.selfSum = new Float64Array(this.selfLen + 1);
     this.lag = 0; // 0: none in progress
     this.best = 0;
     this.bestLag = 0;
@@ -120,6 +146,13 @@ class SvLoopWatchProcessor extends AudioWorkletProcessor {
     this.micDb = -120;
     this.refDb = -120;
     this.hfDb = -120;
+    // The loop look's sweep, after the whole band's: its lag reached (0: none), its best.
+    this.selfLag = 0;
+    this.selfBest = 0;
+    this.selfBestLag = 0;
+    this.selfMicEnergy = 0;
+    this.selfDb = -120;
+    this.hf = 0;
   }
 
   _start() {
@@ -153,35 +186,84 @@ class SvLoopWatchProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < h; i++) hsum[i + 1] = hsum[i] + this.snapHfRef[i] * this.snapHfRef[i];
     this.hfMicEnergy = ehm;
     this.hfDb = 10 * Math.log10(hsum[h] / h + 1e-12);
+    // The loop look's snapshots: the monitor's ring, and the microphone's last selfLen samples of the top band.
+    const s = this.selfLen;
+    for (let i = 0; i < s; i++) {
+      const j = (this.selfPos + i) % s;
+      this.snapSelfRef[i] = this.selfRef[j];
+      this.snapSelfMic[i] = this.snapHfMic[h - s + i];
+    }
+    const sw0 = s - this.selfWin;
+    let esm = 0;
+    for (let i = sw0; i < s; i++) esm += this.snapSelfMic[i] * this.snapSelfMic[i];
+    const ssum = this.selfSum;
+    ssum[0] = 0;
+    for (let i = 0; i < s; i++) ssum[i + 1] = ssum[i] + this.snapSelfRef[i] * this.snapSelfRef[i];
+    this.selfMicEnergy = esm;
+    this.selfDb = 10 * Math.log10(ssum[s] / s + 1e-12);
     this.best = 0;
     this.bestLag = 0;
     this.lag = this.minLag;
+    this.selfLag = 0;
+    this.selfBest = 0;
+    this.selfBestLag = 0;
   }
 
   _step() {
-    const n = this.ringLen;
-    const end = Math.min(this.maxLag, this.lag + LAGS_PER_BLOCK - 1);
-    for (let L = this.lag; L <= end; L++) {
-      const c = corrAt(this.snapMic, this.snapRef, this.refSum, n, this.win, this.micEnergy, L);
-      if (c > this.best) {
-        this.best = c;
-        this.bestLag = L;
-      }
-    }
-    this.lag = end + 1;
-    if (this.lag > this.maxLag) {
-      this.lag = 0;
-      // The top of the band at the whole band's lag, and a little either side (the decimations' rounding).
-      const h = this.hfLen;
-      const centre = Math.round((this.bestLag / this.rate) * this.hfRate);
-      let hf = 0;
-      if (this.best > 0) {
-        for (let L = Math.max(1, centre - this.hfAround); L <= centre + this.hfAround && L < h - this.hfWin; L++) {
-          const c = corrAt(this.snapHfMic, this.snapHfRef, this.hfSum, h, this.hfWin, this.hfMicEnergy, L);
-          if (c > hf) hf = c;
+    if (this.lag > 0) {
+      const n = this.ringLen;
+      const end = Math.min(this.maxLag, this.lag + LAGS_PER_BLOCK - 1);
+      for (let L = this.lag; L <= end; L++) {
+        const c = corrAt(this.snapMic, this.snapRef, this.refSum, n, this.win, this.micEnergy, L);
+        if (c > this.best) {
+          this.best = c;
+          this.bestLag = L;
         }
       }
-      this.port.postMessage({ type: 'loop', corr: Math.min(1, Math.round(this.best * 1000) / 1000), lagMs: Math.round((this.bestLag / this.rate) * 1000), hf: Math.min(1, Math.round(hf * 1000) / 1000), hfDb: Math.round(this.hfDb), refDb: Math.round(this.refDb), micDb: Math.round(this.micDb) });
+      this.lag = end + 1;
+      if (this.lag > this.maxLag) {
+        this.lag = 0;
+        // The top of the band at the whole band's lag, and a little either side (the decimations' rounding).
+        const h = this.hfLen;
+        const centre = Math.round((this.bestLag / this.rate) * this.hfRate);
+        let hf = 0;
+        if (this.best > 0) {
+          for (let L = Math.max(1, centre - this.hfAround); L <= centre + this.hfAround && L < h - this.hfWin; L++) {
+            const c = corrAt(this.snapHfMic, this.snapHfRef, this.hfSum, h, this.hfWin, this.hfMicEnergy, L);
+            if (c > hf) hf = c;
+          }
+        }
+        this.hf = hf;
+        this.selfLag = this.selfMinLag; // the loop look's sweep follows
+      }
+      return;
+    }
+    if (this.selfLag > 0) {
+      const s = this.selfLen;
+      const end = Math.min(this.selfMaxLag, this.selfLag + SELF_LAGS_PER_BLOCK - 1);
+      for (let L = this.selfLag; L <= end; L++) {
+        const c = corrAt(this.snapSelfMic, this.snapSelfRef, this.selfSum, s, this.selfWin, this.selfMicEnergy, L);
+        if (c > this.selfBest) {
+          this.selfBest = c;
+          this.selfBestLag = L;
+        }
+      }
+      this.selfLag = end + 1;
+      if (this.selfLag > this.selfMaxLag) {
+        this.selfLag = 0;
+        this.port.postMessage({
+          type: 'loop',
+          corr: Math.min(1, Math.round(this.best * 1000) / 1000),
+          lagMs: Math.round((this.bestLag / this.rate) * 1000),
+          hf: Math.min(1, Math.round(this.hf * 1000) / 1000),
+          hfDb: Math.round(this.hfDb),
+          refDb: Math.round(this.refDb),
+          micDb: Math.round(this.micDb),
+          self: Math.min(1, Math.round(this.selfBest * 1000) / 1000),
+          selfLagMs: Math.round((this.selfBestLag / this.hfRate) * 1000),
+          selfDb: Math.round(this.selfDb),
+        });
+      }
     }
   }
 
@@ -190,10 +272,12 @@ class SvLoopWatchProcessor extends AudioWorkletProcessor {
     if (out) for (let ch = 0; ch < out.length; ch++) out[ch].fill(0);
     const ref = inputs[0] && inputs[0][0];
     const mic = inputs[1] && inputs[1][0];
-    const frames = ref ? ref.length : mic ? mic.length : 128;
+    const mon = inputs[2] && inputs[2][0];
+    const frames = ref ? ref.length : mic ? mic.length : mon ? mon.length : 128;
     for (let i = 0; i < frames; i++) {
       const r = ref ? ref[i] : 0;
       const m = mic ? mic[i] : 0;
+      const v = mon ? mon[i] : 0;
       const rl = step(this.lpRef, r);
       const ml = step(this.lpMic, m);
       if (++this.decCount >= DECIMATE) {
@@ -209,14 +293,17 @@ class SvLoopWatchProcessor extends AudioWorkletProcessor {
       }
       const rh = step(this.hfLpRef, r);
       const mh = step(this.hfLpMic, m);
+      const vh = step(this.selfLpRef, v);
       if (++this.hfDecCount >= HF_DECIMATE) {
         this.hfDecCount = 0;
         this.hfRef[this.hfPos] = step(this.hfHpRef[1], step(this.hfHpRef[0], rh));
         this.hfMic[this.hfPos] = step(this.hfHpMic[1], step(this.hfHpMic[0], mh));
         this.hfPos = (this.hfPos + 1) % this.hfLen;
+        this.selfRef[this.selfPos] = step(this.selfHpRef[1], step(this.selfHpRef[0], vh));
+        this.selfPos = (this.selfPos + 1) % this.selfLen;
       }
     }
-    if (this.lag > 0) this._step();
+    if (this.lag > 0 || this.selfLag > 0) this._step();
     return true;
   }
 }

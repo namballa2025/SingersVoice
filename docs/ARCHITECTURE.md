@@ -626,7 +626,7 @@ One text file per visit, `trial_<build>_<YYYY-MM-DD>_<HH-MM-SS>`, in the Debug f
 (`SingersVoice/Debug` in Drive when it is linked — stamped `svType=debugLog` — or the device's own store under
 `debug:` keys; the same on a phone). In it: the build, the device and browser, the settings as the visit starts
 and every change to them, the listening state (headphones / speakers, the guess, the microphone's own word on the
-speakers), every toast / error / warning, the count-in's reading, the loop watch's reports, the leveller's trim,
+speakers), every toast / error / warning, the count-in's reading, the loop watch's reports (the loop look's too), the leveller's trim,
 the gate's report and the engine's figures every two seconds while a microphone is open, and every take's start,
 latency record, finish or cancel. Written at the end of every take, when a stage or a meet is left, every minute
 while a microphone is open, and from the Admin's **Debug** page (`/admin/debug`, super admins only), which lists
@@ -1338,8 +1338,12 @@ and a factory preset chosen by name always means its current values.
 
 The microphone is opened **raw** — no browser echo cancellation, noise suppression or automatic
 gain (all three chop and thin a singing voice; AGC pumps, AEC ducks the voice whenever it
-correlates with the music) — mono, at the device's own rate. Echo cancellation is on only when the
-singer is on SPEAKERS (16 Dec, `lib/listening.ts`: the singer's own word — the stage's chip, the Sound sheet,
+correlates with the music) — mono, at the device's own rate. Echo cancellation is **off by default even on speakers**
+(16 Dec, 06:29 — the first session logs showed the browser's canceller taking the singer for an echo while the music
+played: the voice at −27…−55 dBFS in the mix with it, −9 without; `appSettings.echoCancel`, `lib/listening.ts aecOn`):
+on speakers the loop is kept out by Hear myself being off, the music reaches the recording faintly and the voice stays
+whole; a singer who minds the music more ticks "Echo cancellation" on the Sound sheet's listening choice, which says
+plainly that it thins the voice. The singer is on SPEAKERS by (16 Dec, `lib/listening.ts`) their own word — the stage's chip, the Sound sheet,
 Settings — or, on 'auto', the browser's guess from the default output device's name; "Speakers (HyperX
 QuadCast)" reads as speakers, "Headphones (…)" as headphones, a browser's fake devices as unknown = headphones;
 on speakers the room's music and the count-in come back out of the microphone, and Hear myself is off — the voice
@@ -1352,8 +1356,20 @@ steady lag (`public/worklets/loop-watch.js` 'sv-loop-watch', the player's output
 band at 4 kHz for the lag, 5–400 ms, every second; the top of the band — 2.5 kHz and up — at that lag to confirm it,
 since a singer in tune with the melody correlates with the track in the whole band but never up there; three
 confirmed reports in a row, eight unconfirmed) latch the speakers mode for the session (`listening.ts speakersHeard`:
-the chip "speakers · heard", a toast once); the chip tapped to headphones drops it and the loop watch then needs
-more) — and, in a live meet,
+the chip "speakers · heard", a toast once; the choice is kept for the next visit); the chip tapped to headphones drops
+it and the loop watch then needs more. **And the loop itself is listened for** (16 Dec, later — `loop-watch.js` input 2
+is the voice monitor; `audio/loopVerdict.ts`): the microphone against the monitor's output in the top of the band
+(2.5 kHz and up) at lags 8–140 ms — a copy of the monitor at a positive lag can only have come through the room, the
+voice back out of the speakers. A held note does match itself a period on and at its vibrato's cycle (170–250 ms, which
+the lag range stops short of), so a strong reading (0.25 and over) counts only CLEAN — the gate heard no voice for most
+of that second, a breath or a rest, nothing periodic there to match itself (two clean readings in a row at one lag) —
+or, while singing, when the lag STAYS over a change of pitch of 15 % and more across three readings (a period's comb
+moves with every note, a room's lag never does) — or saturated, when the microphone's whole band is pinned near full
+scale (−9 dBFS RMS and over, a crest no voice holds) with a match of 0.6 and more for two readings: a roar that has gone
+round enough times to be nothing but itself, voiced and on one pitch as a squeal is. The verdict is believed whatever was tapped: Hear myself off and the
+choice set to speakers (`speakersHeard` 'roar') — the loop cannot stand without the monitor. The level-based breaker of
+the same night (the processed voice held over −9 dBFS RMS) is gone: it fired on the owner's own loud line with the
+chain's output gain at +8.5 dB and cut Hear myself mid-take) — and, in a live meet,
 while talk-back plays (between songs, during a pause: the other singers' voices out of this device's
 speakers would otherwise come back through its mic to everyone, late, and loop between two phones on
 speakers): `AudioEngine.setTalkback` asks the live track for it (`applyConstraints` — Firefox
@@ -1371,7 +1387,8 @@ recorder listens — after the vocal chain, before `voice` — so it reaches the
 the stage mix, the film and the broadcast, and never the vocal effects or the leveller; unplugged,
 the track's `ended` closes it and the mic status says so; not on iOS (one capture per page). The
 **leveller** (`startLeveller`) replaces AGC: the raw peaks are watched 10× a second; quiet
-*singing* (a raw peak above −34 dBFS with the gate having heard a voice within two seconds, gained
+*singing* (a raw peak above −42 dBFS — 16 Dec, 06:29: was −34, which a soft line at a distance never reached, so the
+trim stood still and the gate shut on the phrase — with the gate having heard a voice within two seconds, gained
 below −18 dBFS, for three readings — every reading while 12 dB and more under) lifts the trim 1 dB
 at a time up to +12 dB — room noise between phrases never does, which is what used to drive the gain
 to the ceiling and the noise floor with it, and a room's speakers 30 dB down are never lifted into a
@@ -1379,7 +1396,10 @@ loop; past −6 dBFS it drops 2 dB at once (floor −6 dB) — slow up, fast dow
 clipped. On WebKit (`engine.levelReach` 'phone', 16 Dec: an iPhone's wired headset without echo
 cancellation comes in 20–30 dB under a desk microphone, and Safari's own level without it is low)
 the line is −48 dBFS and the reach +24 dB. The trim is remembered on the device for the microphone's
-name (`sv.audio.trim`) and the next opening of it starts there. Then: trim → **howl suppressor** (`sv-howl`, 24 Nov: a
+name (`sv.audio.trim`) and the next opening of it starts there — remembered on the way UP only (06:29: a thump or a
+shout drops it 2 dB a reading, rightly for the moment, never for the next take). A microphone that goes silent after
+sound had been heard (the raw peak under −80 dBFS for 3 s, `engine.inputSilent`) gets a chip on the stage — a HyperX
+QuadCast mutes when its top is tapped, and the owner's log showed exactly that. Then: trim → **howl suppressor** (`sv-howl`, 24 Nov: a
 feedback squeal — one pure tone standing still in frequency, nothing beside it, no partial under it,
 keeping its level or growing, found by a 2048-point FFT every 512 frames — is notched the moment it is
 recognised, −36 dB at Q 24 for ten seconds, four notches at most; the look runs on the input so a tone
@@ -1496,12 +1516,16 @@ button back): the mix itself has the voice in front of the music (`MIX_TARGETS`,
 under the same guard and ceiling. **The singer's own ears are PERFORMER MODE**: the voice goes to the
 monitor through a rider of its own (`AudioEngine.rideMonitor`, `MONITOR_RIDER` to `PERFORMER_MONITOR`: half
 as loud as the published voice, plus the singer's *Your voice in your ears* offset — `setMonitorLevel`,
-`AudioPluginSettings.monitorDb`) over the track at their own level (*Track in your ears* — 16 Dec: a 1.5 dB stepper
+`AudioPluginSettings.monitorDb`, ±12 dB since 16 Dec 06:29, was ±24) over the track at their own level (*Track in your ears* — 16 Dec: a 1.5 dB stepper
 from −24 to +6 dB on the performer track level, the first thing on the stage's Sound sheet, `backingGain`); the
 recording and the broadcast (PUBLISH MODE) are set apart from it, and a stronger published voice never reaches the
 ears. Everything bound for the ears — the track, the voice, the count-in — passes the ears' own limiter
 (`engine.earsLimiter`, −1 dBFS, a millisecond of lookahead counted in the delay note), so a loud chorus with a loud
-singer never clips on the way out.
+singer never clips on the way out — and when the sum runs 20 dB into it, as it did with every level pushed to its
+limit against a muted voice (the first session logs, 16 Dec 06:29: the ears' voice +19.5, the track +6, the chain's
+output +8.5), what comes out is pinned at 0 dBFS the whole song, "cracking". So every level went back to its default
+once per device (`state/settings.ts levelsV6`, a toast once) — the ears' voice and track, the recording's balance, the
+chain's in/out gains — and a singer's taste is theirs from there, within the ears' reach.
 
 ## Data formats
 

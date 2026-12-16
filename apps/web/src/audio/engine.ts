@@ -3,6 +3,7 @@
  * (optional) monitor, and the backing-track player. Created on a user gesture (iOS requirement).
  */
 import { signal } from '@preact/signals';
+import { judgeSelf, SELF_EMPTY, type SelfState } from './loopVerdict.ts';
 import { CLICKS_HEARD, COUNT_ALONG, clicksBack, countAlong, type CountAlongResult } from './sync.ts';
 import type { VoxForgeParams } from '@singersvoice/protocol';
 import { hasAudioWorklet, isIOS, isSafari, wiredMicByName } from '../lib/platform.ts';
@@ -35,7 +36,7 @@ export const WORKLET_MODULES = ['pitch-shifter.js', 'recorder.js', 'mix-tap.js',
 export const ENGINE_RATE = 48000;
 
 /** The leveller: a raw peak under this is room noise, not singing — never lifted; a gained peak under QUIET is lifted, over HOT pulled down. */
-const LEVEL_SINGING = 0.02; // −34 dBFS raw counts as singing (the 'desk' reach: the room's speakers 30 dB down are never lifted into a loop)
+const LEVEL_SINGING = 0.008; // −42 dBFS raw counts as singing (the 'desk' reach; 16 Dec late: was −34 — the owner's soft lines at a distance never counted and stayed under the gate's floor; the gate's own word that a voice is there keeps hiss out, and on speakers the monitor is off, so a lifted leak cannot loop)
 const LEVEL_SINGING_PHONE = 0.004; // −48 dBFS (16 Dec, the 'phone' reach: an iPhone's wired headset without echo cancellation gives a voice this quiet; the gate's own word that a voice is there keeps hiss out)
 const LEVEL_QUIET = 0.125; // −18 dBFS
 const LEVEL_HOT = 0.5; // −6 dBFS
@@ -51,9 +52,6 @@ export const INPUT_RESYNC_MS = 40;
 export const INPUT_RESYNC_S = 1.3;
 /** WebKit's microphone-to-graph delay when the track gives no figure (ms): 20 ms pushes, three held before the first read (`inputLatencyMs`). */
 export const WEBKIT_INPUT_MS = 80;
-/** The roar (`watchRoar`): the processed voice's RMS at this and more (the chain's ceiling is −3 dBFS: a saturated signal, no voice's crest factor) for this many readings on end (10 a second) with the monitor on is a feedback loop. */
-export const ROAR_RMS = 0.35; // −9 dBFS
-export const ROAR_READINGS = 15; // 1.5 s
 /** The voice watch: the processed voice under this RMS (−80 dBFS) while the raw microphone peaks over LEVEL_SINGING is silence… */
 const VOICE_SILENT_RMS = 1e-4;
 /** …and this many readings in a row (100 ms each) of it, the processed voice is given up for the raw microphone. */
@@ -99,6 +97,9 @@ export const LOOP_HF_CORR = 0.12;
 export const LOOP_LAG_AGREE_MS = 10;
 export const LOOP_HITS = 3;
 export const LOOP_HITS_UNCONFIRMED = 8;
+/** A microphone gone silent: the raw peak under this (−80 dBFS) for this many readings (10 a second) after it had sound in it (`inputSilent`). */
+export const MIC_SILENT_PEAK = 0.0001;
+export const MIC_SILENT_READINGS = 30;
 /** The ears' own ceiling (dBFS): the track the singer hears plus their own voice, under a limiter before the speakers (16 Dec). */
 export const EARS_CEILING_DB = -1;
 /** …with this much lookahead (s): a millisecond more on the way to the ears. */
@@ -349,24 +350,39 @@ export class AudioEngine {
    * cancellation on) whatever the output device's name said. The last report is `loopReport` (support, the e2e).
    */
   private loopWatch: AudioWorkletNode | null = null;
-  readonly loopReport = signal<{ corr: number; lagMs: number; hf: number; hfDb: number; refDb: number; micDb: number } | null>(null);
+  readonly loopReport = signal<{ corr: number; lagMs: number; hf: number; hfDb: number; refDb: number; micDb: number; self: number; selfLagMs: number; selfDb: number } | null>(null);
   private loopHits = 0;
   private loopConfirmed = 0;
   private loopLag = -1;
+  private selfState: SelfState = SELF_EMPTY;
+  /** The gate's word over the last second (10 readings): how much of it was a voice — the loop look's clean readings. */
+  private voicedRing: number[] = [];
 
   private makeLoopWatch(): void {
     if (!this.workletAvailable || this.loopWatch) return;
     try {
-      const node = new AudioWorkletNode(this.ctx, 'sv-loop-watch', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+      const node = new AudioWorkletNode(this.ctx, 'sv-loop-watch', { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
       const sink = this.ctx.createGain();
       sink.gain.value = 0;
       node.connect(sink).connect(this.ctx.destination); // kept running by a silent sink
       this.trim.connect(node, 0, 1); // the microphone as it comes in
+      this.monitor.connect(node, 0, 2); // the voice monitor as it goes to the speakers (nothing while Hear myself is off): the loop look
       node.port.onmessage = (e: MessageEvent) => {
-        const m = e.data as { type?: string; corr?: number; lagMs?: number; hf?: number; hfDb?: number; refDb?: number; micDb?: number };
+        const m = e.data as { type?: string; corr?: number; lagMs?: number; hf?: number; hfDb?: number; refDb?: number; micDb?: number; self?: number; selfLagMs?: number; selfDb?: number };
         if (m.type !== 'loop' || typeof m.corr !== 'number' || typeof m.lagMs !== 'number') return;
-        const r = { corr: m.corr, lagMs: m.lagMs, hf: m.hf ?? 0, hfDb: m.hfDb ?? -120, refDb: m.refDb ?? -120, micDb: m.micDb ?? -120 };
+        const r = { corr: m.corr, lagMs: m.lagMs, hf: m.hf ?? 0, hfDb: m.hfDb ?? -120, refDb: m.refDb ?? -120, micDb: m.micDb ?? -120, self: m.self ?? 0, selfLagMs: m.selfLagMs ?? 0, selfDb: m.selfDb ?? -120 };
         this.loopReport.value = r;
+        // The loop itself (16 Dec, later; audio/loopVerdict.ts): the voice monitor found in the microphone at one lag —
+        // the voice out of the speakers back in — read clean (no voice to match itself) or over a change of pitch (a
+        // period's comb moves, a room's lag does not). Always believed (a loop is a loop, whatever was tapped): the
+        // speakers heard, Hear myself off (lib/listening.ts), and the loop cannot stand without it.
+        const voicedFrac = this.voicedRing.length ? this.voicedRing.reduce((a, b) => a + b, 0) / this.voicedRing.length : 0;
+        const verdict = judgeSelf(this.selfState, { self: r.self, selfLagMs: r.selfLagMs, selfDb: r.selfDb, micDb: r.micDb, voicedFrac, hz: this.pitch.value?.hz ?? 0 });
+        this.selfState = verdict.state;
+        if (verdict.loop) {
+          this.roars.value++;
+          reportSpeakersHeard(r.selfLagMs, r.self, 'roar');
+        }
         // Music playing, a microphone open, the track found in it at a steady lag: counted (and counted as confirmed when
         // the top of the band agrees); anything else starts the count over.
         const need = loopEvidenceNeeded();
@@ -813,6 +829,9 @@ export class AudioEngine {
     this.micSource = null;
     this.inputSince = null;
     this.inputBacklog.value = 0;
+    this.inputSilent.value = false;
+    this.silentFor = 0;
+    this.heardSound = false;
     this.trim.disconnect();
     this.micOpen.value = false;
     this.inputInfo.value = null;
@@ -920,8 +939,11 @@ export class AudioEngine {
         if (v > peak) peak = v;
       }
       this.watchVoice(peak);
+      this.watchSilence(peak);
       this.judgeBandwidth();
       this.judgeNoise();
+      this.voicedRing.push(this.chain?.gate.voiced ? 1 : 0);
+      if (this.voicedRing.length > 10) this.voicedRing.shift();
       if (WEBKIT_INPUT_RING) {
         const backlog = this.inputBacklogMs;
         if (Math.abs(backlog - this.inputBacklog.value) >= 5) this.inputBacklog.value = backlog;
@@ -948,10 +970,14 @@ export class AudioEngine {
         }
       } else low = 0;
       if (next !== db) {
+        const climbed = next > db;
         db = next;
         this.trim.gain.setTargetAtTime(Math.pow(10, db / 20), this.ctx.currentTime, 0.1);
         this.inputTrimDb.value = db;
-        writeRememberedTrim({ db, input: this.inputLabel.value, at: new Date().toISOString() });
+        // Remembered on the way up only: a shout, a tap on the microphone drops the trim by 2 dB a reading (and rightly,
+        // for the moment), and the next take must not start that low (16 Dec late: a visit that ended on a thump
+        // started the next at +2 instead of +12, and a soft first line never reached the gate).
+        if (climbed) writeRememberedTrim({ db, input: this.inputLabel.value, at: new Date().toISOString() });
       }
     }, 100);
   }
@@ -976,7 +1002,6 @@ export class AudioEngine {
     let sum = 0;
     for (let i = 0; i < this.voiceBuf.length; i++) sum += this.voiceBuf[i]! * this.voiceBuf[i]!;
     const voiceRms = Math.sqrt(sum / this.voiceBuf.length);
-    this.watchRoar(voiceRms);
     if (rawPeak > LEVEL_SINGING && voiceRms < VOICE_SILENT_RMS) this.voiceSilentFor++;
     else this.voiceSilentFor = 0;
     if (this.voiceSilentFor < VOICE_SILENT_READINGS) return;
@@ -992,26 +1017,31 @@ export class AudioEngine {
   }
 
   /**
-   * The roar (16 Dec, the owner's recordings of 03:49 and 05:40): the speakers in the microphone with Hear myself on —
-   * the voice out of the speakers into the microphone into the speakers — saturates the chain within a second of the
-   * music's start, and once saturated it is no longer the track (the loop watch has nothing to find in it) nor the
-   * count-in (over). Its signature is plain: the processed voice holds a SATURATED level — RMS within a few dB of the
-   * chain's own ceiling, a crest factor no voice has — for ROAR_S on end while the monitor is on. A singer's loudest
-   * note reaches the ceiling on its peaks, never with its RMS for that long. The breaker: the speakers heard, which
-   * turns Hear myself off and echo cancellation on through lib/listening.ts — the loop cannot stand without the monitor.
+   * The microphone gone silent while open (16 Dec late — the owner's log: the trim dropping on a thump and then nothing,
+   * −98 dBFS, for the rest of the take: a HyperX QuadCast mutes when its top is tapped, its light goes off): the raw
+   * peak under MIC_SILENT_PEAK for MIC_SILENT_READINGS readings on end after sound had been heard, said on the stage
+   * (MicStatus) until sound returns. Never a verdict on why.
    */
-  private roarFor = 0;
-  readonly roars = signal(0);
-  private watchRoar(voiceRms: number): void {
-    const monitorOn = this.monitor.gain.value > 0.05;
-    if (monitorOn && voiceRms >= ROAR_RMS) this.roarFor++;
-    else this.roarFor = 0;
-    if (this.roarFor >= ROAR_READINGS) {
-      this.roarFor = 0;
-      this.roars.value++;
-      reportSpeakersHeard(0, 1, 'roar');
+  readonly inputSilent = signal(false);
+  private silentFor = 0;
+  private heardSound = false;
+  private watchSilence(rawPeak: number): void {
+    if (rawPeak > MIC_SILENT_PEAK) {
+      this.heardSound = true;
+      this.silentFor = 0;
+      if (this.inputSilent.value) this.inputSilent.value = false;
+      return;
     }
+    if (!this.heardSound) return;
+    if (++this.silentFor >= MIC_SILENT_READINGS && !this.inputSilent.value) this.inputSilent.value = true;
   }
+
+  /**
+   * How many times the loop itself was heard this session (the voice monitor back in the microphone — `makeLoopWatch`;
+   * the log, the e2e). (A first breaker read the processed voice's LEVEL instead — a saturated RMS for 1.5 s with the
+   * monitor on — and fired on the owner's own loud singing with the chain's output gain at +8.5: gone, 16 Dec late.)
+   */
+  readonly roars = signal(0);
 
   applyFx(p: VoxForgeParams): void {
     this.chain?.apply(p);

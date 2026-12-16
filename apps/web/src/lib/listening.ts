@@ -64,8 +64,8 @@ export function reportSpeakersHeard(lagMs: number, corr: number, how: 'clicks' |
   if ((how === 'clicks' || how === 'roar') && appSettings.peek().output !== 'speakers') updateApp({ output: 'speakers' });
   if (first || dismissedAt) {
     dismissedAt = 0;
-    const why = how === 'clicks' ? `the count-in came back, ${lagMs} ms` : how === 'loop' ? `the music is in it, ${lagMs} ms` : 'a feedback loop, stopped';
-    toast(`Your speakers reach the microphone (${why}) — Hear myself is off and echo cancellation on. On headphones after all? Tap the speakers chip.`, how === 'roar' ? 'warn' : 'info', 9000);
+    const why = how === 'clicks' ? `the count-in came back, ${lagMs} ms` : how === 'loop' ? `the music is in it, ${lagMs} ms` : `your voice came back out of them, ${lagMs} ms — a feedback loop, stopped`;
+    toast(`Your speakers reach the microphone (${why}) — Hear myself is off${appSettings.peek().echoCancel ? ' and echo cancellation on' : ''}. On headphones after all? Tap the speakers chip.`, how === 'roar' ? 'warn' : 'info', 9000);
   }
   return true;
 }
@@ -78,6 +78,20 @@ export const onSpeakers = computed(() => {
 
 /** Hear myself as it stands: the singer's switch, and never on speakers. */
 export const monitorOn = computed(() => audioSettings.value.monitor && !onSpeakers.value);
+
+/**
+ * The browser's echo cancellation on the microphone (16 Dec late): only on speakers, and only when the singer has
+ * switched it on (`appSettings.echoCancel`, off by default). It keeps the room's music out of the recording — and takes
+ * the singer for an echo while the music plays, thinning or muting them: the owner's "noise cancellation muting
+ * vocals" in every session log of the night (the voice at −30…−55 dBFS in the mix with it on, −9 without). Off, the
+ * music stays faintly in the recording and the voice is whole; Hear myself stays off on speakers either way (the loop).
+ */
+export const aecOn = computed(() => onSpeakers.value && appSettings.value.echoCancel);
+
+/** The singer's switch for echo cancellation on speakers. */
+export function setEchoCancel(on: boolean): void {
+  updateApp({ echoCancel: on });
+}
 
 /** The singer's word — "headphones" after the speakers were heard drops that verdict (and the loop watch asks for more before it says so again). */
 export function setOutput(output: 'speakers' | 'headphones'): void {

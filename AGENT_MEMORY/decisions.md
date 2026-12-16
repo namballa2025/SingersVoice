@@ -3,11 +3,22 @@
 Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subject wins.
 
 ## Audio
-- **16 Dec (05:40) — a saturated voice with the monitor on is a loop, whatever the loop watch says** (`engine.watchRoar`):
-  the loop watch needs the track in the microphone, and a saturated loop is mostly its own recirculation; the clicks
-  need a quiet count-in. The breaker reads the one thing a loop always does — the processed voice held at a level the
-  chain's rider and ceiling never let a singer hold (RMS ≥ −9 dBFS for 1.5 s) — and cuts the monitor. A belted note
-  that trips it costs one tap on the chip; a loop that does not trip it costs the take.
+- **16 Dec (06:29) — echo cancellation is the singer's switch, off by default** (`appSettings.echoCancel`, `aecOn`): the
+  browser's canceller suppresses the singer as an echo while the music plays (the logs: −27…−55 dBFS in the mix with
+  it, −9 without) — the "noise cancellation muting vocals" of every complaint since 10 Dec. On speakers the loop is
+  kept out by Hear myself being off, not by the canceller; the music then reaches the recording faintly and the voice
+  stays whole. The switch stays for a singer who minds the music more.
+- **16 Dec (06:29) — a loop is heard as the voice monitor back in the microphone, never as a level** (`loopVerdict.ts`;
+  the level breaker of 05:40 is gone): it fired on the owner's own loud line with the chain's output gain at +8.5 —
+  the premise that the chain holds a voice near −16 dBFS RMS ignored the gains a singer can set. The loop look reads
+  the loop itself; a held note's own match is told apart by clean readings (no voice that second) or by the lag
+  staying while the pitch moves. A loop that is never caught costs the take; the owner's two logs show the loop was
+  not even there.
+- **16 Dec (06:29) — every level back to its default once, and the ears' voice held to ±12 dB** (`levelsV6`): the
+  logs showed all of them at their limits, pushed there against a muted voice; with the muting fixed they only
+  distort. A singer's taste is theirs from here on, within reach of the ears' limiter.
+- **16 Dec (06:29) — the trim is remembered on the way up only**: a thump or a shout drops it 2 dB a reading, rightly
+  for the moment, and the next take must not start there (a soft line then never reaches the gate).
 - **16 Dec (05:40) — the session log lives in the singer's own store, listed to the admin** (`lib/debugLog.ts`): the
   Debug folder of the Drive the singer linked (or the device's store), never the service — the owner tests on their
   own devices and the file link on the Admin's Debug page is what they send; nothing of other singers' sessions is

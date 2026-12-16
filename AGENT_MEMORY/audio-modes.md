@@ -625,3 +625,62 @@ trim, the toasts and the listening state in it, and the visit's log knowing its 
 in the e2e (no loop in a browser with a fake microphone); its rule is a level the chain cannot hold without a loop.
 **Not verifiable here**: the owner's room again — the next log will say what the count-in heard and what the loop
 watch read before the roar.
+
+## 16 Dec 2026, 06:29: the first two session logs — what was really wrong (Trial13.mp4, trial_fa71feae090d_06-21-01 / 06-22-46)
+
+The owner: "horrible output, please check the recording and as well as logs — please inspect where the issue is, why the
+vocals failing. I suggest you can go back to the restore point what went wrong and get the fix from there too."
+
+**What the logs said** (the first evidence of the night that was not a screen recording):
+- **Every level at its limit**: `monitorDb` +19.5 (the voice in the ears), `backingGain` 1.995 (+6 dB, the track in the
+  ears), `trackDb` / `vocalDb` +12 / +12 (the recording's balance), the chain's `inGain` +2.5 and `outGain` +8.5 —
+  pushed there, one by one, while the voice was being muted. The ears' sum ran 20 dB into the ears' limiter: the
+  "cracking" of Trial 13 (the system's output pinned at 0 dBFS the whole song, no loop in it — the loop watch read
+  the microphone at −55 dBFS with the track at −12: nothing of any speakers).
+- **Echo cancellation muted the voice** (visit 2, take 1, the speakers mode of that build: AEC on): the voice in the
+  mix bus at −27…−55 dBFS RMS while singing, against −9 without it. Chrome's canceller takes the singer for an echo
+  while the music plays and suppresses them — the owner's "noise cancellation muting vocals" since 10 Dec, named.
+- **The level breaker fired on the owner's own singing** (visit 1, 00:59: `roar: 1` with no speakers in the room):
+  the chain's output at +8.5 dB sat over −9 dBFS RMS for 1.5 s on a loud line — Hear myself cut mid-take, the choice
+  set to speakers, the microphone captured again with echo cancellation (a gap in the take). Wrong on every count.
+- **The leveller's floor and its memory**: a visit that ended on a thump (the trim dropping 2 dB a reading to +2) left
+  +2 remembered; the next take's soft lines at a distance peaked under −34 dBFS raw — never "singing" to the 'desk'
+  reach — and stayed under the gate's floor: `gate.gain −39, voiced false` through the whole phrase, the mix at −54.
+- **The microphone went silent** (visit 2, take 4, 02:50): seven readings over −6 dBFS (a thump), the trim down to −3,
+  then −98 dBFS for the rest of the take — a HyperX QuadCast mutes when its top is tapped (its light goes off).
+- The count-in heard no clicks back in either visit — rightly: no speakers were in the microphone.
+
+**Done**:
+- `levelsV6` (`state/settings.ts`): every level back to its default once per device — the ears' voice and track, the
+  recording's balance, the chain's in/out gains — and a toast saying so once; the voice in the ears clamped to ±12 dB
+  (`EARS_DB_MIN/MAX`, was ±24).
+- **Echo cancellation is a switch, off by default** (`appSettings.echoCancel`; `lib/listening.ts aecOn`; the Sound
+  sheet's listening choice, speakers only): on speakers Hear myself stays off (the loop) and the microphone is captured
+  WITHOUT the browser's canceller unless the singer ticks it — the switch says plainly that it thins the voice while
+  the music plays. The music then reaches the recording faintly; the voice is whole.
+- **The level breaker is gone**; in its place **the loop look** (`worklets/loop-watch.js` input 2 = the voice monitor;
+  `audio/loopVerdict.ts`): the microphone against the monitor's output in the top of the band at lags 8–140 ms (under
+  a vibrato's own cycle, 170–250 ms, where a held note matches itself) — a positive lag can only be the room, the
+  voice back out of the speakers. A strong reading (`self` ≥ 0.25) counts clean when the gate heard no voice for most
+  of that second (two clean in a row at one lag: the loop), or while singing when the lag stays over a change of
+  pitch of 15 % and more across three readings (a period's comb moves, a room's lag does not), or saturated when the
+  microphone's whole band is pinned near full scale (−9 dBFS RMS and over — a crest no voice holds; a shout reads −12
+  and under) with a match of 0.6 and more, two readings; a held note on headphones says nothing. Always believed,
+  whatever was tapped (`speakersHeard` 'roar'): Hear myself off.
+- The leveller: the 'desk' singing line −42 dBFS raw (was −34; the gate's own word keeps hiss out, and on speakers
+  the monitor is off, so a lifted leak cannot loop); the trim remembered on the way UP only (a shout or a tap drops it
+  for the moment, never for the next take).
+- `engine.inputSilent` + `SilentMicNotice`: the raw peak under −80 dBFS for 3 s after sound had been heard → "The
+  microphone has gone silent — muted at the device? A HyperX QuadCast mutes when its top is tapped".
+
+**Measured**: `loopWatchWorklet.test.ts` 12 (the loop look: a held note on headphones reads its own period and the
+verdict says nothing; the monitor back 45 ms later under the voice found at 45 ms — the verdict clean between
+phrases, or over moving pitch, never on one held note; a saturated roar — the microphone at −3…−5 dBFS RMS, the match
+0.67–0.88 at 60 ms — heard even voiced on one pitch; a shout on headphones at −12 dBFS RMS is no roar); the studio e2e §5d (speakers:
+captured WITHOUT echo cancellation, Hear myself off; the switch ticked → captured with it, unticked → without; the
+loop look with Hear myself on: `self` under 0.25, no loop heard). **Not verifiable here**: the owner's room — the next
+log says whether the loop look ever fires on them.
+
+**On "go back to the restore point"**: the 15 Dec state (SVLowLatency) had the static, the whine, the +21 dB track and
+no speakers handling at all; the logs point at four exact causes, all fixed above, and the log itself is what tells
+them apart — a rollback would have thrown that away. Said to the owner.

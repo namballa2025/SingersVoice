@@ -64,6 +64,20 @@ export interface AppSettings {
   mixV4: boolean;
   /** …and once more on 16 Dec (the balance had been pushed up on the stage to hear the music; the ears have their own level now). */
   mixV5: boolean;
+  /**
+   * 16 Dec (late): every level back to its default once — the recording's balance, the ears' track and voice, the
+   * chain's input and output gains — after the owner's session logs showed all of them at their limits (the voice in
+   * the ears +19.5 dB, the track +6, the balance +12 / +12, the chain +8.5 out), pushed there while the voice was being
+   * muted by echo cancellation: the ears' limiter crushed the sum into distortion. The muting is fixed (echo cancellation
+   * off by default); the levels start over.
+   */
+  levelsV6: boolean;
+  /**
+   * On speakers: the browser's echo cancellation on the microphone (16 Dec late, off by default). It keeps the room's
+   * music out of the recording — and takes the singer for an echo while the music plays, thinning or muting them (the
+   * owner's "noise cancellation muting vocals", in every log). Off: the music stays faintly in the recording, the voice whole.
+   */
+  echoCancel: boolean;
   /** Host: the whole meet is filmed on this device (the show picture with the stage mix) straight into Drive, as one video. */
   recordMeet: boolean;
   /**
@@ -115,6 +129,8 @@ export const APP_DEFAULTS: AppSettings = {
   mixV3: true,
   mixV4: true,
   mixV5: true,
+  levelsV6: true,
+  echoCancel: false,
   recordMeet: true,
   youtubePrivacy: 'unlisted',
   tvLook: 'both',
@@ -176,6 +192,9 @@ function migrateApp(v: AppSettings): AppSettings {
   // every recording; the stage's Sound sheet now carries the ears' own level, and the recording's balance is set in
   // the review, where it is heard.
   if (stored.mixV5 !== true) v = { ...v, mixV5: true, trackDb: MIX_TRACK_DEFAULT_DB, vocalDb: MIX_VOCAL_DEFAULT_DB };
+  // 16 Dec (late): every level back to its default once (`levelsV6`; the audio settings' part in sanitizeAudio).
+  if (stored.levelsV6 !== true) v = { ...v, levelsV6: true, trackDb: MIX_TRACK_DEFAULT_DB, vocalDb: MIX_VOCAL_DEFAULT_DB, echoCancel: false };
+  if (typeof v.echoCancel !== 'boolean') v = { ...v, echoCancel: false };
   if (!Number.isFinite(Number(v.trackDb))) v = { ...v, trackDb: MIX_TRACK_DEFAULT_DB };
   if (!Number.isFinite(Number(v.vocalDb))) v = { ...v, vocalDb: MIX_VOCAL_DEFAULT_DB };
   // …and within the controls' reach (±12 since 16 Dec), wherever the save came from.
@@ -187,22 +206,64 @@ function migrateApp(v: AppSettings): AppSettings {
   return v;
 }
 
-export const appSettings = signal<AppSettings>(migrateApp(read(APP_KEY, APP_DEFAULTS)));
-export const audioSettings = signal<AudioPluginSettings>(sanitizeAudio(read(AUDIO_KEY, AUDIO_SETTINGS_DEFAULTS)));
+/** The voice in the ears (`monitorDb`): ±12 dB since 16 Dec late (was ±24: at +19.5 the ears' limiter crushed the sum). */
+export const EARS_DB_MIN = -12;
+export const EARS_DB_MAX = 12;
+/** Whether the levels were put back to their defaults on this load (`levelsV6`): the stage says so once. */
+export const levelsReset = signal(false);
 
-function sanitizeAudio(a: AudioPluginSettings): AudioPluginSettings {
+export const appSettings = signal<AppSettings>(migrateApp(read(APP_KEY, APP_DEFAULTS)));
+export const audioSettings = signal<AudioPluginSettings>(sanitizeAudio(read(AUDIO_KEY, AUDIO_SETTINGS_DEFAULTS), true));
+
+function sanitizeAudio(a: AudioPluginSettings, onLoad = false): AudioPluginSettings {
   // A factory preset means its current values (presets improve; a tweak switches to "custom", which keeps the tweak).
   const factory = VOXFORGE_PRESETS.find((p) => p.id === a.activePresetId);
-  const params = clampParams(a.params ?? {});
+  let params = clampParams(a.params ?? {});
+  let backingGain = Number.isFinite(Number(a.backingGain)) ? Number(a.backingGain) : 0.85;
+  let monitorDb = Number.isFinite(Number(a.monitorDb)) ? Number(a.monitorDb) : 0;
+  // 16 Dec (late), once per device: the ears' track and voice and the chain's input / output gains back to their defaults (see AppSettings.levelsV6).
+  if (onLoad && !levelsDone()) {
+    const was = { backingGain, monitorDb, inGain: params.inGain, outGain: params.outGain, trackDb: appSettingsRaw().trackDb, vocalDb: appSettingsRaw().vocalDb };
+    const moved = Math.abs(backingGain - 0.85) > 0.01 || monitorDb !== 0 || params.inGain !== 0 || params.outGain !== 0 || was.trackDb !== 0 || was.vocalDb !== 0;
+    backingGain = 0.85;
+    monitorDb = 0;
+    params = { ...params, inGain: 0, outGain: 0 };
+    markLevelsDone();
+    if (moved) levelsReset.value = true;
+  }
   return {
     ...AUDIO_SETTINGS_DEFAULTS,
     ...a,
     params: factory ? applyPreset(params, factory) : params,
     tempo: Math.min(1.5, Math.max(0.5, Number(a.tempo) || 1)),
     keyShift: Math.min(6, Math.max(-6, Math.round(Number(a.keyShift) || 0))),
-    backingGain: Math.min(EARS_TRACK_GAIN_MAX, Math.max(EARS_TRACK_GAIN_MIN, Number.isFinite(Number(a.backingGain)) ? Number(a.backingGain) : 0.85)),
-    monitorDb: Math.min(24, Math.max(-24, Number.isFinite(Number(a.monitorDb)) ? Number(a.monitorDb) : 0)),
+    backingGain: Math.min(EARS_TRACK_GAIN_MAX, Math.max(EARS_TRACK_GAIN_MIN, backingGain)),
+    monitorDb: Math.min(EARS_DB_MAX, Math.max(EARS_DB_MIN, monitorDb)),
   };
+}
+const LEVELS_KEY = 'sv.levelsV6';
+function levelsDone(): boolean {
+  try {
+    return localStorage.getItem(LEVELS_KEY) === '1';
+  } catch {
+    return true;
+  }
+}
+function markLevelsDone(): void {
+  try {
+    localStorage.setItem(LEVELS_KEY, '1');
+  } catch {
+    /* no storage */
+  }
+}
+/** The app settings as stored, for the audio reset's record (the signal itself is made after this). */
+function appSettingsRaw(): { trackDb: number; vocalDb: number } {
+  try {
+    const raw = JSON.parse(localStorage.getItem(APP_KEY) || '{}') as { trackDb?: unknown; vocalDb?: unknown };
+    return { trackDb: Number(raw.trackDb) || 0, vocalDb: Number(raw.vocalDb) || 0 };
+  } catch {
+    return { trackDb: 0, vocalDb: 0 };
+  }
 }
 
 export function updateApp(patch: Partial<AppSettings>): void {

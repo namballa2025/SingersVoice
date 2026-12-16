@@ -70,12 +70,27 @@ export function NoisyMicNotice(props: { engine: AudioEngine | null }) {
   if (speakersHeard.value)
     return (
       <span class="chip warn" data-noisy-mic={noise} data-noisy-room>
-        Your speakers are in the microphone ({noise} dB of room sound): echo cancellation keeps the music out of the take; turn the speakers down a little, or keep the microphone away from them.
+        Your speakers are in the microphone ({noise} dB of room sound): turn them down a little, or keep the microphone away from them (the Sound sheet has an echo-cancellation switch; it thins the voice while the music plays).
       </span>
     );
   return (
     <span class="chip warn" data-noisy-mic={noise}>
       Noisy microphone ({info.label || 'this one'}: hiss at {noise} dB). The take is cleaned up as far as it goes; for a cleaner sound turn off any microphone boost in your system's sound settings, keep the microphone away from the computer, or try another one.
+    </span>
+  );
+}
+
+/**
+ * The microphone gone silent (16 Dec late): sound had been coming in and then nothing for three seconds — most often the
+ * microphone muted at the device (a HyperX QuadCast mutes when its top is tapped: its light goes off), or unplugged.
+ */
+export function SilentMicNotice(props: { engine: AudioEngine | null }) {
+  const silent = props.engine?.inputSilent.value ?? false;
+  const info = props.engine?.inputInfo.value ?? null;
+  if (!silent || !info) return null;
+  return (
+    <span class="chip warn" data-silent-mic>
+      The microphone has gone silent ({info.label || 'this one'}) — muted at the device? A HyperX QuadCast mutes when its top is tapped (its light goes off); a headset has a mute switch on its cable.
     </span>
   );
 }
@@ -119,7 +134,7 @@ export function MicStatus(props: { engine: AudioEngine | null; onChange?: () => 
             </span>
           )}
         </span>
-        {props.engine?.inputInfo.value?.echoCancellation && <span class="chip" data-aec-on>echo cancellation on (speakers)</span>}
+        {props.engine?.inputInfo.value?.echoCancellation && <span class="chip" data-aec-on>echo cancellation on (the voice thins while the music plays)</span>}
       </div>
       {info.narrowband && (
         <div class="small">

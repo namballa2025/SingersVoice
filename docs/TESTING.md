@@ -341,15 +341,20 @@ file (frame by frame, through the Performances player):
 - **Cancel**: before Start the stage has Cancel (back to the track list) and Home; during a take (16 Dec) a plain
   Cancel beside Finish — from the count-in on, while paused too — and Home both stop the song and the recorder, throw
   the take away (no review) and leave the stage: Cancel for the track list, Home for Home; one confirm each.
-- **Speakers or headphones** (section 5d, 16 Dec): with the choice on speakers the microphone is captured with echo
-  cancellation and Hear myself is off and out of reach though the setting is on; the stage's chip tapped ("headphones")
+- **Speakers or headphones** (section 5d, 16 Dec; 06:29): with the choice on speakers the microphone is captured
+  WITHOUT echo cancellation (off by default since the logs showed it muting the voice) and Hear myself is off and out of
+  reach though the setting is on; the Sound sheet's "Echo cancellation" ticked → captured with it (the setting on, the
+  switch `data-echo-cancel='on'`), unticked → without; the stage's chip tapped ("headphones")
   captures it again without, Hear myself comes back, the choice is kept; the stage's Sound sheet opens with the track you
   hear and your voice in your ears and carries no recording balance (that sits on the review); the track-you-hear
   stepper goes from its 85 % start to 0 dB in one tap. 16 Dec, later: during that take the loop watch
   (`__svEngine.loopReport`) hears nothing of the speakers in the fake microphone (correlation under 0.2, the chip never
   "heard"); the count-in sung through and the counting browser's words (section 8) are a person's, never clicks back out
   of speakers — the positive cases (clicks back at 28 ms, the track back at 60 ms under a voice, a singer in tune never
-  confirmed) are the unit tests' (`loopWatchWorklet.test.ts`).
+  confirmed) are the unit tests' (`loopWatchWorklet.test.ts`). 06:29: with Hear myself on, the loop look (the voice
+  monitor against the microphone, `loopReport.self`) hears no loop (`roars` 0) — the positive cases (the monitor back
+  45 ms later under the voice found at 45 ms, the verdict clean between phrases or over moving pitch and never on one
+  held note; a saturated roar found at once) are the unit tests' as well (`audio/loopVerdict.ts`).
 - **A quiet microphone** (section 9, 16 Dec — the owner's iPhone with a wired headset): a third browser whose fake
   microphone sings at −41 dBFS; the leveller's trim climbs from 0 to +18 dB and more within the first lines, the mix
   bus's voice sits at −16…−6 dBFS RMS all the same, the trim is remembered for the microphone (`sv.audio.trim`) and the
