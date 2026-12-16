@@ -62,10 +62,17 @@ the chain's output, the line's hiss before it at least 15 dB down, the first phr
 within 3 dB, a later burst in a break at least 12 dB down); **a phone-call microphone** (section 0c, 10 Dec: the
 chain fitted to a narrowband line leaves the 8–16 kHz band at least 20 dB under the plain chain's with the voice
 within 1 dB; the gate's bandwidth measure reads a voice over a line falling off at 7.5 kHz under 0.015 and the same
-voice over a microphone's hiss over 0.035); the chain's impulse
+voice over a microphone's hiss over 0.035); **a noisy microphone** (section 0d, 15 Dec — the owner's recording of
+that evening, reproduced: a −36 dBFS hiss, whines at 1000 and 1150 Hz at −40, phrases at −16: the static before the
+first phrase leaves the chain at least 30 dB under the gate-off render and under the sung phrase (measured −52.7
+against −19.2 and −17), a take with no voice at all stays there throughout and no voice is ever heard, the breaks at
+least 30 dB under the phrase (35), the whine under −60 (−67), the voice within 1.5 dB of the clean render (0.1), the
+hiss under the voice (8–16 kHz) at least 8 dB down (12.6), the gate's learnt noise within −42…−30 (−35); through the
+mix bus the voice bus at least 25 dB under the singing in every break (25–45)); the chain's impulse
 response has one arrival (every parallel path delay-matched, no comb filter) and the worklet chain holds
-the voice under 3.2 ms (PERFORMER MODE's share of what a singer hears late: the safety limiter's 2 ms and
-three `sv-shaper` stages of 15 frames), the de-esser passes a
+the voice under 6 ms (PERFORMER MODE's share of what a singer hears late: the safety limiter's 2 ms, three
+`sv-shaper` stages of 15 frames and the gate's 128-frame spectrum — measured 5.63, the same as reported), the
+de-esser (the gate off: a lone steady tone is no voice to it) passes a
 quiet 8 kHz at unity and ducks a loud one, a voice 10 dB over full scale leaves under the −3 dB
 ceiling, the Studio preset adds no hidden gain, every factory preset leaves a −15 dBFS voice within a
 decibel of the others (its makeup gives back what its compressor takes), a −30 LUFS track lands at
@@ -74,12 +81,15 @@ measured after the voice's limiter, which holds up to 3 dB off a voice steered t
 silence after them stays silent, the mix at 0 / 0 sits still, and at +30 / +30 the guard brings it back
 under its line with no sample over the ceiling; **the finished mix, every preset** (section 6): on a
 bass-heavy mastered song normalised to the track target, a −15 dBFS voice sung in phrases through each
-of the sixteen presets — the music lands at −12.8 LUFS (10 Dec: +1.2 dB, the owner's "+15 %"; measured −13.5 on this
-song), the voice stands 3.2–5 LU over it (vocal-only and track-only renders of the same bus; at least 2.6, Octave
-Down 1.4 — measured 1.9), a sung phrase lands at −7…−12.5 LUFS, the limiter takes under 2.5 LU off it on average and
+of the sixteen presets — the music alone lands at the track target plus the vocal-aware gain's lift (−11.2 + 1.6
+= −9.6 LUFS, 15 Dec: the owner's "+20 %" on the −12.8 of 10 Dec; measured −10.7 on this song, within the 1.5 allowed —
+the track's own −4 dBFS ceiling costs a bass-heavy song a decibel), the voice stands 3.5–4.9 LU over the music as
+it plays under it (vocal-only and track-only renders of the same bus; at least 2.6, Octave Down 1.4 — measured 2.5),
+a sung phrase lands at −7…−12.5 LUFS, the limiter takes under 3 LU off it on average (2.6–2.8) and
 nothing passes −1.2 dBFS, the chain leaves the voice mid-forward (its 1–5 kHz against its 100–400 Hz, a decibel or
-more over the raw voice's; Octave Down is excused), and the duck steps the music back 4 dB under a phrase (10 Dec;
-3 before) and has it back within a fifth of that a second later (the track's own path rendered beside the output);
+more over the raw voice's; Octave Down is excused), and the vocal-aware gain swings the music at least 3 dB between
+a break and a phrase (−1.94 with a voice, +1.58 without; measured 3.4) and has it back within 35 % of the swing a
+second after (0.9; the track's own path rendered beside the output);
 **the Grand Studio** (section 6b, 10 Dec: the plate on the music is a colour, not a level — within 0.5 LU of the mix
 without it (measured 0.2); what it adds sits −9…−17 dB under the music while it plays (measured −13.8 / −12.6, left /
 right: the render with the plate less the render without — measured −14.8 / −13.9); half a second after the music stops its tail is 18–40 dB
@@ -327,11 +337,12 @@ file (frame by frame, through the Performances player):
 - **The two listening modes on the stage**: with *Hear myself* on, the monitor's rider (PERFORMER MODE,
   `__svEngine.monitorOutDb`) is read beside the mix bus's voice meter (PUBLISH MODE, `__svShow.mixLevels()`)
   while the fake microphone sings — the ears within 3 dB of −15 (K-weighted), the bus's voice −13…−7 dBFS RMS
-  with the music ducked, the two at least 3.5 dB apart.
-- **The saved take's sound** (ffmpeg's EBU R128 on the file): −13…−7 LUFS integrated, the sung phrases at
-  least −11 LUFS short-term and 1.2 LU over the breaks (measured 1.6–2.6: the music a quarter louder since 24 Nov and
-  +1.2 dB more since 10 Dec with the duck at 4 dB, the sum on the final limiter while a phrase is sung — 4.7 before
-  10 Dec), true peak under −0.5 dBFS (measured −0.9…−1.1: the −1.5 ceiling and the AAC overshoot).
+  with the music under it (15 Dec: the vocal-aware gain's reading negative while the singer is heard — measured
+  −1.9, the full −1.94 with a voice, +1.58 without), the two at least 3.5 dB apart.
+- **The saved take's sound** (ffmpeg's EBU R128 on the file): −13…−7 LUFS integrated (measured −9.5), the sung
+  phrases at least −11 LUFS short-term and over the breaks (measured 0.2 LU over: since 15 Dec the music is +20 %
+  and comes forward another 20 % in the breaks by design, so the phrases need only stand over them — 1.6–2.6 before,
+  4.7 before 10 Dec), true peak under −0.5 dBFS (measured −1: the −1.5 ceiling and the AAC overshoot).
 - **The permissions** (`lib/permissions.ts`, `video/capture.ts`): a phone that says it is an iPhone makes ONE
   getUserMedia for camera + microphone at the stage's entry, none at Start (the engine takes the camera's microphone),
   none for the next song (the microphone parked between songs); a computer opens the camera alone at entry and the

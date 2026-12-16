@@ -102,6 +102,23 @@ Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subj
   the owner wants plain features. The manifest keeps the project's own schema (`audio` block, `singersvoice.take.v1`
   on disk) rather than the specification's illustrative one — the fields are the same facts under this app's names.
 
+- **The static of 15 Dec (evening)** — the noise suppressor lives INSIDE the gate worklet (one STFT, the gate's own voice
+  judgement decides when the noise is learnt; a second worklet would re-derive it) and in the chain, not in the mix bus:
+  there is one chain for both listening modes and the owner's brief wants both clean; the cost is 2.7 ms in the ears, a
+  128-frame frame at hop 64 (a frame of 256 would cost 5.3 ms for 187 Hz bins instead of 375 — for hiss and a whine the
+  coarse bins do as well; the overlap-add stream is a frame late whatever the hop — measured, not assumed). The gate's
+  delay is there with the switch off too (the chain's hold never moves with a setting). A steady tone is told from a
+  voice by steadiness (period within 0.4 %, level within 0.5 dB over a third of a second, for 1.5 s) and purity, never by
+  clarity alone (a −34 dBFS whine in a −36 hiss reads 0.87, a clean voice 0.98 — too close), and the floor starts from
+  the stage's first fifth of a second unless a clear voice was in it (a voice present when the stage starts — the lobby,
+  a reset mid-phrase — is gated until its first pause; the clean start of a take weighs more). `thresholdMax` is gone
+  rather than raised: the floor frozen under a voiced hop is what it was standing in for. The browser's own
+  `noiseSuppression` stays off (speech-trained; it chops singing). The vocal-aware gain is the ducker with a lift, not a
+  second stage; its key is read against the voice bus's own floor (8 dB) because a noisy bus keyed the old duck for a
+  whole song; the same worklet sits under the ears' track so the two modes move alike. The review's alignment moves the
+  vocal's source alone (`swapVocal`) rather than restarting the mix: a rider restarted from 0 dB dips the voice for
+  seconds. A kept nudge is remembered as a device figure ('review') because it is a correction of exactly that figure.
+
 ## Picture
 - **10 Dec — the camera is asked for 4:3 and the saved take is a quarter (not half) bigger than the show stage**
   (`cameraSize` 1440×1080 / 960×720; `SOLO_SCALE` 1.25, the crown 8 % down): a phone's 4:3 sensor asked for 16:9 cuts

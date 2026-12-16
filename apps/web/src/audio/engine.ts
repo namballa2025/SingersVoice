@@ -6,7 +6,8 @@ import { signal } from '@preact/signals';
 import { COUNT_ALONG, countAlong, type CountAlongResult } from './sync.ts';
 import type { VoxForgeParams } from '@singersvoice/protocol';
 import { hasAudioWorklet, isIOS } from '../lib/platform.ts';
-import { leveler, MONITOR_RIDER } from './mixBus.ts';
+import { DUCK, leveler, MONITOR_RIDER } from './mixBus.ts';
+import { MIX_TARGETS } from './loudness.ts';
 import { BackingPlayer } from './player.ts';
 import { PcmRecorder } from './recorder.ts';
 import { CHUNK_FRAMES, type LatencyReport } from './takeJournal.ts';
@@ -47,6 +48,8 @@ const LATENCY_KEY = 'sv.audio.rtt';
 /** The bandwidth judgement (10 Dec): under this ratio the microphone is a phone line, over this a real microphone; after this many audible hops at least (about a second). */
 export const NARROWBAND_RATIO = 0.015;
 export const FULLBAND_RATIO = 0.035;
+/** A microphone whose own noise stands over this (dBFS, 15 Dec) is a noisy one: the stage says so and what to do about it. */
+export const NOISY_MIC_DB = -45;
 const BAND_MIN_HOPS = 200;
 /** The count-in's recording is read this long before the kickstart: the last click's answer has had its window, the music has not entered the mix. */
 export const COUNT_IN_READ_BEFORE_S = 0.3;
@@ -68,8 +71,8 @@ export interface MeasuredLatency {
   ms: number;
   /** The microphone it was measured with (its label), '' when unknown. */
   input: string;
-  /** How: the sync check's clicks through the speakers, a take's phrasing laid against the track, or the count-in answered (10 Dec). */
-  how: 'sync-check' | 'take' | 'count-in';
+  /** How: the sync check's clicks through the speakers, a take's phrasing laid against the track, the count-in answered (10 Dec), or the singer's own nudge kept with a saved take (15 Dec). */
+  how: 'sync-check' | 'take' | 'count-in' | 'review';
   at: string;
 }
 export function readMeasuredLatency(): MeasuredLatency | null {
@@ -78,7 +81,7 @@ export function readMeasuredLatency(): MeasuredLatency | null {
     if (!raw) return null;
     const m = JSON.parse(raw) as Partial<MeasuredLatency>;
     if (typeof m.ms !== 'number' || !Number.isFinite(m.ms) || m.ms < 0 || m.ms > 1500) return null;
-    return { ms: m.ms, input: typeof m.input === 'string' ? m.input : '', how: m.how === 'take' || m.how === 'count-in' ? m.how : 'sync-check', at: typeof m.at === 'string' ? m.at : '' };
+    return { ms: m.ms, input: typeof m.input === 'string' ? m.input : '', how: m.how === 'take' || m.how === 'count-in' || m.how === 'review' ? m.how : 'sync-check', at: typeof m.at === 'string' ? m.at : '' };
   } catch {
     return null;
   }
@@ -188,6 +191,7 @@ export class AudioEngine {
     try {
       await Promise.all(WORKLET_MODULES.map((m) => this.ctx.audioWorklet.addModule(`${base}worklets/${m}`)));
       this.rideMonitor();
+      this.makeEarsDuck();
     } catch (e) {
       console.warn('AudioWorklet modules failed to load; falling back to plain chain', e);
       (this as { workletAvailable: boolean }).workletAvailable = false;
@@ -233,7 +237,40 @@ export class AudioEngine {
   async resume(): Promise<void> {
     await this.ready;
     if (this.ctx.state !== 'running') await this.ctx.resume();
-    if (!this.player) this.player = new BackingPlayer(this.ctx, this.master, this.workletAvailable);
+    if (!this.player) this.player = new BackingPlayer(this.ctx, this.earsDuck ?? this.master, this.workletAvailable);
+  }
+
+  /**
+   * PERFORMER MODE's track follows the singer's own voice (15 Dec, the owner's vocal-aware track gain): the same
+   * `sv-ducker` the mix bus puts under the music sits between the player's ears gain and the speakers, keyed by the voice
+   * as it leaves the chain — the music in the ears 20 % back while they sing, 20 % forward while they do not, moving the
+   * way the record's does. Null without worklets (the player then feeds `master` straight).
+   */
+  private earsDuck: AudioWorkletNode | null = null;
+  /** The ears' duck as it stands (dB, the lab and the e2e): what the music in the ears is moved by right now. */
+  earsDuckDb = 0;
+
+  private makeEarsDuck(): void {
+    if (!this.workletAvailable || this.earsDuck) return;
+    try {
+      const node = new AudioWorkletNode(this.ctx, 'sv-ducker', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+      node.parameters.get('depth')?.setValueAtTime(MIX_TARGETS.duckDb, 0);
+      node.parameters.get('lift')?.setValueAtTime(MIX_TARGETS.liftDb, 0);
+      node.parameters.get('gate')?.setValueAtTime(DUCK.gateDb, 0);
+      node.parameters.get('keyMargin')?.setValueAtTime(DUCK.keyMarginDb, 0);
+      node.parameters.get('hold')?.setValueAtTime(DUCK.holdS, 0);
+      node.parameters.get('attack')?.setValueAtTime(DUCK.attackS, 0);
+      node.parameters.get('release')?.setValueAtTime(DUCK.releaseS, 0);
+      node.port.onmessage = (e: MessageEvent) => {
+        const m = e.data as { type?: string; gainDb?: number };
+        if (m.type === 'duck' && typeof m.gainDb === 'number') this.earsDuckDb = m.gainDb;
+      };
+      node.connect(this.master);
+      this.voice.connect(node, 0, 1); // the singer's voice keys it
+      this.earsDuck = node;
+    } catch {
+      this.earsDuck = null;
+    }
   }
 
   get outputLatencyMs(): number {
@@ -337,6 +374,20 @@ export class AudioEngine {
     this.chain?.setNarrowband(next === 'phone');
     const info = this.inputInfo.value;
     if (info) this.inputInfo.value = { ...info, narrowband: next === 'phone' || (info.sampleRate !== null && info.sampleRate < 32000) };
+  }
+
+  /**
+   * The microphone's own noise as heard (15 Dec): the gate's noise model at the chain's input, less the leveller's trim
+   * — the hiss, hum and whine the microphone brings by itself (dBFS). A decent microphone's floor sits under −55; the
+   * owner's recording of 15 Dec came from one near −35, whose static the chain then lifted to the level of the singing
+   * until the gate learnt to keep it out. Null until learnt. Over NOISY_MIC_DB the stage says so (`NoisyMicNotice`).
+   */
+  readonly inputNoiseDb = signal<number | null>(null);
+  private judgeNoise(): void {
+    const g = this.chain?.gate;
+    if (!g || g.noiseDb <= -119) return;
+    const raw = Math.round(g.noiseDb - this.inputTrimDb.value);
+    if (this.inputNoiseDb.value !== raw) this.inputNoiseDb.value = raw;
   }
 
   /** The last count-in on this device: when its clicks sounded (context time), what answered them, the round trip read off them (null: none). */
@@ -590,10 +641,11 @@ export class AudioEngine {
 
   /**
    * The leveller: the raw mic (no browser AGC — that chops a singing voice) is watched 10× a second;
-   * when the loudest moment of the last two seconds is singing (over −34 dBFS raw) yet sits under
-   * −18 dBFS the trim rises 1 dB every third reading (to +12 dB); when it goes past −6 dBFS it drops
-   * 2 dB at once (to −6 dB). Slow up, fast down: a voice is brought up to a healthy level and never
-   * clipped, with no pumping — and room noise between phrases is never lifted.
+   * when the loudest moment of the last two seconds is singing (over −34 dBFS raw — and, 15 Dec, the gate has
+   * heard a voice within those two seconds: a loud microphone's hiss peaks over −34 too, and was lifted to +12 dB
+   * as "quiet singing") yet sits under −18 dBFS the trim rises 1 dB every third reading (to +12 dB); when it goes
+   * past −6 dBFS it drops 2 dB at once (to −6 dB). Slow up, fast down: a voice is brought up to a healthy level
+   * and never clipped, with no pumping — and room noise between phrases is never lifted.
    */
   private startLeveller(): void {
     this.stopLeveller();
@@ -610,6 +662,7 @@ export class AudioEngine {
     }
     let db = this.inputTrimDb.value;
     let low = 0;
+    let voicedAt = 0;
     this.levelTimer = setInterval(() => {
       if (!this.levelAnalyser) return;
       this.levelAnalyser.getFloatTimeDomainData(this.levelBuf);
@@ -620,6 +673,9 @@ export class AudioEngine {
       }
       this.watchVoice(peak);
       this.judgeBandwidth();
+      this.judgeNoise();
+      const now = Date.now();
+      if (this.chain?.gate.voiced) voicedAt = now;
       if (!this.autoLevel) return;
       this.levelPeaks.push(peak);
       if (this.levelPeaks.length > 20) this.levelPeaks.shift();
@@ -629,7 +685,7 @@ export class AudioEngine {
       if (gained > LEVEL_HOT) {
         next = Math.max(LEVEL_MIN_DB, db - 2);
         low = 0;
-      } else if (recent > LEVEL_SINGING && gained < LEVEL_QUIET && this.levelPeaks.length >= 20) {
+      } else if (recent > LEVEL_SINGING && gained < LEVEL_QUIET && this.levelPeaks.length >= 20 && now - voicedAt < 2000) {
         // Quiet singing (not room noise between phrases — that stays where it is): up a dB every few readings.
         if (++low >= 3) {
           next = Math.min(LEVEL_MAX_DB, db + 1);

@@ -2,6 +2,26 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 15 Dec 2026 (evening) — the static, the +20 % track, the vocal-aware track gain, the live vocal alignment (PPD_15DEC.mp4)
+- The owner (15 Dec 22:35, with PPD_15DEC.mp4): "Vocal alignment adjustments are not reflected immediately"; "significant
+  static/noise is audible before the track begins (00:03 until it starts) and remains noticeable during vocal gaps" —
+  intelligent suppression that keeps the voice; the default backing-track volume +20 %; an automatic track gain −20 %
+  with vocals / +20 % without, smooth, on a reliable VAD; live, offline and the recordings alike; root causes.
+- What the file showed and the root cause: `audio-modes.md` "15 Dec evening" — a microphone with a −35 dBFS hiss floor
+  and a ~1 kHz whine; the gate took the whine for a voice (periodic) and `thresholdMax` let the loud floor past the room
+  test; everything behind lifted the static to the singing's level; the duck keyed on it the whole song (the track
+  heard weak: the owner's Track slider at +21 dB in the review); the input leveller added +12 dB to the hiss.
+- Done: the gate's six 15 Dec rules and its noise suppressor; the leveller; the track +20 % in the mix and the ears;
+  the ducker with a lift and a floor-relative key, in every bus and under the ears' track; the live vocal alignment and
+  the remembered nudge (±600 ms); the Noisy microphone chip. Measured: audio lab 162 (§0d the recording's case), the
+  studio e2e's stage and file (`verification.md`).
+- Corrections during the work: the lab's de-esser test ran with the gate on and a lone 9 kHz tone — which the old gate
+  took for a voice (its alias at 12 kHz decimation is periodic); it runs with the gate off now, since a lone steady
+  tone is no voice to the gate. The narrowband check's "voice within 1 dB" read 1.1 with the old gate as well (the
+  fitted chain's exciter is off and its gate releases slower, so the lab voice's deepest troughs read lower): 1.5 now.
+  The lab's own chain checks that fed a voice from the first frame kept working because the floor's warm-up defers to
+  a clear voice in the stage's first fifth of a second.
+
 ## 15 Dec 2026 — the low-latency audio engine, increment 1: lossless capture (`docs/audio/`)
 - The owner (15 Dec 20:07, with "SingersVoice — Low-Latency Audio Engine", a SoundBridge-inspired specification):
   a restore point `SVLowLatency` first; "understand the uploaded best practice and implement with thorough and robust

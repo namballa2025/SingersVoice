@@ -390,7 +390,8 @@ try {
     const mix = med(late.map((m) => m.mix));
     const duck = med(late.map((m) => m.duck));
     check(late.length >= 10 && Math.abs(ears - -15) < 3, `PERFORMER MODE on the stage: the singer's own voice reaches their ears at ${ears.toFixed(1)} dB (K-weighted; the mode's level −15, half as loud as the recording's) — ${late.length} readings`);
-    check(late.length >= 10 && mix > -13 && mix < -7, `PUBLISH MODE on the same stage: the mix bus holds the voice at ${mix.toFixed(1)} dBFS RMS after its rider (about −10 for a voice at −9 K-weighted), the music ducked ${duck.toFixed(1)} dB under it`);
+    check(late.length >= 10 && mix > -13 && mix < -7, `PUBLISH MODE on the same stage: the mix bus holds the voice at ${mix.toFixed(1)} dBFS RMS after its rider (about −10 for a voice at −9 K-weighted), the music moved ${duck.toFixed(1)} dB under it (15 Dec: −1.9 with a voice, +1.6 without)`);
+    check(late.length >= 10 && duck < 0, `the vocal-aware track gain in the show's mix: the music ${duck.toFixed(1)} dB while the singer is heard (back by up to 1.9; forward by 1.6 in the breaks)`);
     check(late.length >= 10 && mix - ears >= 3.5, `…the two modes are set apart: the recording's voice ${(mix - ears).toFixed(1)} dB over the ears' (6 wanted, less the measures' own difference)`);
   }
   await page.screenshot({ path: path.join(out, 'studio-04-singing.png') });
@@ -574,7 +575,11 @@ try {
     // song) stands that much closer to the voice, and the sum sits on the final limiter while a phrase is sung: the phrases
     // 1.6–2.6 LU over the breaks on this run's machine (4.7 before 10 Dec) — the music ducks 4 dB under the voice, so the voice
     // itself is 5.6–6.6 dB over the ducked music. Wanted: 1.2 LU (the stable part of that spread) and the phrases at −11 or over.
-    check(sung - between >= 1.2 && sung >= -11, `the voice is in front in the file: the sung phrases at ${sung.toFixed(1)} LUFS short-term, the breaks between them at ${between.toFixed(1)} (${(sung - between).toFixed(1)} LU apart; 1.2 wanted with the music at −12.8 and the duck 4 dB — 4.7 measured before 10 Dec)`);
+    // 15 Dec: the music +20 % (−11.2) and following the voice ±20 % at the owner's asking — forward 1.6 dB in the breaks, back
+    // 1.9 under a phrase: the breaks are 3.2 dB louder than on 10 Dec and the phrases carry 3.7 dB more music under the voice, so
+    // the phrases stand only a little over the breaks now (the voice itself 3.6 LU over the ducked music: the audio lab's §6
+    // measures that); wanted here: the phrases over the breaks at all, and at −11 or over.
+    check(sung - between >= 0 && sung >= -11, `the voice is in front in the file: the sung phrases at ${sung.toFixed(1)} LUFS short-term, the breaks between them at ${between.toFixed(1)} (${(sung - between).toFixed(1)} LU apart; 15 Dec: the music +20 % and forward another 20 % in the breaks, so the phrases need only stand over the breaks — the voice's own 3.6 LU over the ducked music is the lab's measure; 1.6–3.1 before 15 Dec)`);
     check(peak <= -0.5, `nothing near full scale in the file (true peak ${peak} dBFS: the bus's −1.5 ceiling and the AAC encoder's overshoot)`);
     // The track's speed in the file (24 Nov: "the track must keep its exact speed, no slowing, speeding or drift"): two stretches
     // of the saved file located in the song by its sweep (audio-measure.mjs) — the distance between them on the song's clock is

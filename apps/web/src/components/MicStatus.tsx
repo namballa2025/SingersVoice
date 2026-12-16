@@ -5,7 +5,7 @@
  * speakers vs headphones (echo cancellation only when the track plays out of speakers).
  */
 import { useEffect, useState } from 'preact/hooks';
-import type { AudioEngine } from '../audio/engine.ts';
+import { NOISY_MIC_DB, type AudioEngine } from '../audio/engine.ts';
 import { deviceMicInstead, listMics, type MicChoice } from '../lib/mics.ts';
 import { toast } from '../lib/toast.ts';
 import { appSettings, audioSettings, updateApp, updateAudio } from '../state/settings.ts';
@@ -53,6 +53,21 @@ export function PhoneMicNotice(props: { engine: AudioEngine | null; onPicked: ()
       ) : (
         <span class="small">— pick another microphone below.</span>
       )}
+    </span>
+  );
+}
+
+/**
+ * A noisy microphone (15 Dec): the chain keeps its hiss and whine out of the take as far as it goes (the gate, the
+ * suppressor), but a cleaner microphone is the real cure — the chip says how loud the noise is and what to try.
+ */
+export function NoisyMicNotice(props: { engine: AudioEngine | null }) {
+  const noise = props.engine?.inputNoiseDb.value ?? null;
+  const info = props.engine?.inputInfo.value ?? null;
+  if (noise === null || noise < NOISY_MIC_DB || !info) return null;
+  return (
+    <span class="chip warn" data-noisy-mic={noise}>
+      Noisy microphone ({info.label || 'this one'}: hiss at {noise} dB). The take is cleaned up as far as it goes; for a cleaner sound turn off any microphone boost in your system's sound settings, keep the microphone away from the computer, or try another one.
     </span>
   );
 }

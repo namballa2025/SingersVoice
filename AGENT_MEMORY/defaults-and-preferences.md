@@ -8,6 +8,10 @@ migration below says otherwise.
 
 - The take's files (15 Dec): the vocal 16-bit, the dry original 24-bit, both 48 kHz mono (the engine's rate; a browser
   that cannot run at 48 kHz records at its own rate and the manifest says which).
+- 15 Dec evening (`audio-modes.md`): the published track −11.2 LUFS (+20 %), the ears' track −14.4 (+20 %); the music
+  follows the voice ±20 % (−1.94 dB with a voice, +1.58 without) in every bus and in the ears; the review's Vocal
+  alignment ±600 ms (was ±300), heard live, a kept nudge remembered for the next take; the voice gate's noise suppressor
+  always on with the gate (no setting; the gate's own switch turns both off); the "Noisy microphone" chip over −45 dBFS.
 
 | Setting | Default | Where |
 |---|---|---|

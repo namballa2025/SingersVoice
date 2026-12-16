@@ -37,6 +37,11 @@ hears is PERFORMER MODE; every saved or sent output is PUBLISH MODE through the 
   **Save** (a kept performance, voice only) or **Discard** — until it is saved or thrown away. After a take with a
   dropout the singer is told how many and how long. Drive keeps the dry file as a third file beside the take; it moves
   and goes with it.
+- The review's Vocal alignment (15 Dec evening): ±600 ms, heard on the spot while the take plays (the vocal's source
+  alone restarted at its new place through the same rider — `TakePlayback.setVocalAt`); a nudge of 20 ms or more kept
+  with a saved take is remembered for the next take on this device ('review'), with a toast saying so. A noisy
+  microphone (hiss over −45 dBFS at the input) gets a chip on the stage with what to do; the chain keeps the static out
+  of the take (`audio-modes.md` "15 Dec evening").
 - Sync: the recording holds the track back by the device's measured round trip (`audio/sync.ts`: the count-in's
   figure, else the sync check's or a take's, else the browser's); after each take the vocal is laid against the
   track and corrected when a clear lag is found (`bleedOffset`, ±600 ms).

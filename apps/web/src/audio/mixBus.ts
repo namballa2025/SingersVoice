@@ -9,8 +9,9 @@
  *
  * The track is brought to MIX_TARGETS.trackLufs (measured once, see loudness.ts) and given its place:
  * the pocket EQ takes a little of the low end and of the presence region (where a voice lives) off the
- * music, and the duck steps the music back by MIX_TARGETS.duckDb while a voice is sung (the voices
- * key it) — the voice in front without either having to be louder than it is; the music's own peaks are
+ * music, and the duck makes the music follow the voice (the voices key it): MIX_TARGETS.duckDb back while a
+ * voice is sung, MIX_TARGETS.liftDb forward while none is (15 Dec) — the voice in front without either having
+ * to be louder than it is; the music's own peaks are
  * held under TRACK_CEILING_DB so the sum's limiter is not driven by the music alone. The Grand Studio (10 Dec,
  * GRAND_STUDIO) is the music's room in the record: a short, dark plate under the track at a low level and a
  * touch of air on it — the backing of a record, not a file played in a box; the voice's own reverb is the chain's.
@@ -47,8 +48,12 @@ export const TRACK_CEILING_DB = -4;
  * track; the voice gets the room, the music keeps its weight.
  */
 export const TRACK_POCKET = { hpfHz: 30, lowShelfHz: 100, lowShelfDb: -2, presenceHz: 3000, presenceQ: 0.8, presenceDb: -1.5, makeupDb: 1 } as const;
-/** The duck under a voice: how fast the music steps back when a phrase starts and how slowly it comes back after one. */
-export const DUCK = { gateDb: -40, attackS: 0.04, releaseS: 0.35 } as const;
+/**
+ * The duck under a voice: how fast the music steps back when a phrase starts, how long it waits after the voice stops
+ * (a breath between words), how slowly it comes forward after a phrase; the key is heard over `gateDb` and
+ * `keyMarginDb` over the voice bus's own floor (15 Dec: a microphone's hiss between phrases is the floor, never a voice).
+ */
+export const DUCK = { gateDb: -40, keyMarginDb: 8, holdS: 0.1, attackS: 0.04, releaseS: 0.35 } as const;
 /**
  * The Grand Studio (10 Dec, the owner's "professional Grand Studio effect" on the music): a plate of `decayS` under
  * the track, `preDelayMs` behind it, its lows under `lowCutHz` and its top over `highCutHz` taken off (a tail that
@@ -328,7 +333,10 @@ export class MixBus {
       // Two inputs, so the output's channel count must be said (a worklet with more than one input is mono otherwise): the track's stereo.
       const node = new AudioWorkletNode(this.ctx, 'sv-ducker', { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
       node.parameters.get('depth')?.setValueAtTime(MIX_TARGETS.duckDb, 0);
+      node.parameters.get('lift')?.setValueAtTime(MIX_TARGETS.liftDb, 0);
       node.parameters.get('gate')?.setValueAtTime(DUCK.gateDb, 0);
+      node.parameters.get('keyMargin')?.setValueAtTime(DUCK.keyMarginDb, 0);
+      node.parameters.get('hold')?.setValueAtTime(DUCK.holdS, 0);
       node.parameters.get('attack')?.setValueAtTime(DUCK.attackS, 0);
       node.parameters.get('release')?.setValueAtTime(DUCK.releaseS, 0);
       node.port.onmessage = (e: MessageEvent) => {
@@ -376,6 +384,20 @@ export class MixBus {
     out.connect(meter);
     this.vocals.set(id, { source, rider, limiter, out, meter });
     return { out };
+  }
+
+  /** A voice's source replaced on the spot (15 Dec: the review's vocal moved on its timeline): its rider and limiter keep their state. */
+  swapVocal(id: string, source: AudioNode): boolean {
+    const v = this.vocals.get(id);
+    if (!v) return false;
+    try {
+      v.source.disconnect(v.rider ?? v.limiter.input);
+    } catch {
+      /* already gone */
+    }
+    source.connect(v.rider ?? v.limiter.input);
+    v.source = source;
+    return true;
   }
 
   removeVocal(id: string): void {

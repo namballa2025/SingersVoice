@@ -14,7 +14,7 @@ import { FxPanel, PresetChips } from '../../components/FxPanel.tsx';
 import { IcCamera, IcCameraOff, IcDownload, IcFlip, IcHeadphones, IcHome, IcImage, IcPause, IcPlay, IcShare, IcSkipBack, IcSliders, IcStop, IcTv, IcZoom } from '../../components/icons.tsx';
 import { KaraokeVideo } from '../../components/KaraokeVideo.tsx';
 import { CueDeck, LyricsPanel } from '../../components/LyricsPanel.tsx';
-import { LevelDot, MicStatus, PhoneMicNotice } from '../../components/MicStatus.tsx';
+import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice } from '../../components/MicStatus.tsx';
 import { EarsDelayNote, EarsLevel, MixBalance } from '../../components/MixBalance.tsx';
 import { SeekBar } from '../../components/SeekBar.tsx';
 import { SoundSettingsPanel, VoicePreview } from '../../components/SoundPreview.tsx';
@@ -748,6 +748,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
             }}
             onOpenSound={() => setFxOpen(true)}
           />
+          <NoisyMicNotice engine={engine} />
           {phase === 'countdown' && app.countIn && (
             <span class="chip ok" data-count-along>
               Say 3 · 2 · 1 with the clicks — that times your earphones for the recording
@@ -989,6 +990,8 @@ export function Review(props: {
   // The Track / Vocal volume moved while the review plays: heard on the spot.
   const balance = appSettings.value;
   useEffect(() => player.current?.setBalance(balance.trackDb, balance.vocalDb), [balance.trackDb, balance.vocalDb]);
+  // The Vocal alignment moved while the review plays (15 Dec): the vocal starts again at its new place, on the spot.
+  useEffect(() => player.current?.setVocalAt(alignMs), [alignMs]);
 
   /** The show video put on the take's timeline at `ms`: its frame 0 sits at `videoOffsetMs` (before the track, when negative). */
   const videoStart = useRef<ReturnType<typeof setTimeout>>();
@@ -1074,6 +1077,12 @@ export function Review(props: {
         setSavedId(s.performanceId);
         setSavedLink(s.videoLink ?? s.link ?? null);
         forgetStoredTake(take.storedTakeId); // saved: the copy written while it was sung is no longer needed
+        // A nudge the singer kept is a correction of the device's figures (15 Dec): the next take on this device starts from it.
+        if (Math.abs(nudge) >= 20 && !props.join && props.mode !== 'live') {
+          const engine = getEngine();
+          engine.rememberDeviceLatency(Math.max(0, take.latencyCompMs - nudge - engine.chainLatencyMs), 'review');
+          toast(`Vocal alignment ${nudge > 0 ? '+' : ''}${nudge} ms kept for the next take on this device`, 'ok', 5000);
+        }
         props.onSaved?.({ performanceId: s.performanceId, link: s.link, videoLink: s.videoLink, state });
       }
       setSavedState(state);
@@ -1158,12 +1167,12 @@ export function Review(props: {
             <MixBalance compact />
             <div style="flex:1">
               <div class="label">Vocal alignment {nudge >= 0 ? '+' : ''}{nudge} ms</div>
-              <input type="range" min={-300} max={300} step={10} value={nudge} onInput={(e) => setNudge(Number((e.currentTarget as HTMLInputElement).value))} />
+              <input type="range" min={-600} max={600} step={10} value={nudge} onInput={(e) => setNudge(Number((e.currentTarget as HTMLInputElement).value))} data-review-align />
             </div>
           </div>
           <div class="small faint">
             {heardShift !== null ? `Aligned by what the microphone heard of the track (${heardShift >= 0 ? '+' : ''}${heardShift} ms beyond the device's figures; remembered for this device). ` : 'Auto-aligned by the audio clock. '}
-            (offset {take.vocalOffsetMs} ms, latency comp {take.latencyCompMs} ms). Nudge if your voice still lands early or late.
+            (offset {take.vocalOffsetMs} ms, latency comp {take.latencyCompMs} ms). Nudge if your voice still lands early or late — heard at once while it plays; a nudge you keep is remembered for the next take.
           </div>
         </div>
         <div class="grid-2">

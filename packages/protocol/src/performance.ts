@@ -141,8 +141,8 @@ export interface PerformanceAudio {
     /** The round trip the recording held the track back by (ms): measured on this device, or the browser's figures. */
     roundTripMs: number;
     roundTripHow: 'measured' | 'reported';
-    /** How it was measured, when it was: the count-in's clicks, the sync check, an earlier take laid against the track. */
-    measuredHow: 'count-in' | 'sync-check' | 'take' | null;
+    /** How it was measured, when it was: the count-in's clicks, the sync check, an earlier take laid against the track, the singer's own nudge kept with a saved take. */
+    measuredHow: 'count-in' | 'sync-check' | 'take' | 'review' | null;
     /** The browser's own figures (ms) at the time, null where it gives none. */
     baseLatencyMs: number | null;
     outputLatencyMs: number | null;

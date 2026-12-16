@@ -143,7 +143,7 @@ export interface LatencyReport {
   /** The round trip the recording allows for (ms) and where the figure came from. */
   roundTripMs: number;
   roundTripHow: 'measured' | 'reported';
-  measuredHow: 'count-in' | 'sync-check' | 'take' | null;
+  measuredHow: 'count-in' | 'sync-check' | 'take' | 'review' | null;
   /** The chain's own delay (ms): the pitch shifter's buffer, the limiter's lookahead. */
   chainLatencyMs: number;
   /** The audio thread's quantum (frames) and the recorder's chunk (frames). */

@@ -8,8 +8,9 @@
  * Everything runs on the audio thread in 128-frame blocks. The dynamics stages are our own
  * ('sv-dynamics': an honest makeup gain, no hidden lookahead — see dynamics.ts for what the browser's
  * node does instead) and so are the oversampled shapers ('sv-shaper': 15 frames each where the browser's
- * '2x' holds the signal 128), so the chain adds under 3 ms (the safety limiter's 2 ms lookahead and the
- * three shapers' 0.9 ms) on the voice's way to the singer's ears — PERFORMER MODE heard as it is sung;
+ * '2x' holds the signal 128), so the chain adds under 6 ms (the safety limiter's 2 ms lookahead, the
+ * three shapers' 0.9 ms and, 15 Dec, the gate's noise suppressor's 2.7 ms) on the voice's way to the singer's ears —
+ * PERFORMER MODE heard as it is sung;
  * every parallel path (the dry side of the punch compressor, the de-esser's low band, the exciter's and
  * saturation's dry paths) is delayed to meet its processed twin exactly, so nothing comb-filters. Only
  * the pitch stage holds the voice while it is correcting — by the spacing of its grains, a few pitch
@@ -38,7 +39,21 @@ export interface VoxForgeChain {
    * (10 Dec): `bandRatio`, the energy above 11 kHz against the energy above 2 kHz (its 90th percentile over six seconds;
    * −1 until enough has been heard), `bandHops` how many hops went into it.
    */
-  readonly gate: { floorDb: number; gainDb: number; voiced: boolean; singRef: number; heardVoice: boolean; bandRatio: number; bandHops: number };
+  readonly gate: {
+    floorDb: number;
+    gainDb: number;
+    voiced: boolean;
+    singRef: number;
+    heardVoice: boolean;
+    bandRatio: number;
+    bandHops: number;
+    /** 15 Dec: the microphone's noise as the suppressor has learnt it (dBFS at the chain's input, −120 until learnt), what the suppressor took out of the last quarter second (dB, ≤ 0), whether a steady tone is being held off and how many have been, the stage's own delay (frames). */
+    noiseDb: number;
+    nsDb: number;
+    steady: boolean;
+    steadyTones: number;
+    delayFrames: number;
+  };
   /**
    * The chain fitted to a narrowband microphone (10 Dec: a Bluetooth headset in hands-free mode — nothing over 7 kHz, a
    * 16 kHz codec's grit over it): a low-pass at NARROWBAND_LPF_HZ (the codec's folding and hiss above the band gone), the
@@ -64,6 +79,8 @@ const dB = (v: number) => Math.pow(10, v / 20);
  * the chain's output (audio lab §0).
  */
 const GATE_RANGE_DB = 36;
+/** The gate's own delay (15 Dec): its noise suppressor's frame (public/worklets/gate.js FRAME) — 2.7 ms at 48 kHz, with the gate on or off. */
+export const GATE_DELAY_FRAMES = 128;
 /** The narrowband fitting: where the low-pass sits (a phone-call line carries nothing over 7 kHz), the presence boost's cap, the gate's release. */
 export const NARROWBAND_LPF_HZ = 7200;
 const NARROWBAND_PRESENCE_MAX_DB = 2;
@@ -142,7 +159,7 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
   let gateNode: AudioWorkletNode | null = null;
   let howlNode: AudioWorkletNode | null = null;
   let pitchDelayMs = 0;
-  const gate: VoxForgeChain['gate'] = { floorDb: -90, gainDb: 0, voiced: false, singRef: -30, heardVoice: false, bandRatio: -1, bandHops: 0 };
+  const gate: VoxForgeChain['gate'] = { floorDb: -90, gainDb: 0, voiced: false, singRef: -30, heardVoice: false, bandRatio: -1, bandHops: 0, noiseDb: -120, nsDb: 0, steady: false, steadyTones: 0, delayFrames: GATE_DELAY_FRAMES };
   const howl: VoxForgeChain['howl'] = { notches: [], found: 0 };
   if (workletAvailable) {
     try {
@@ -170,7 +187,7 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     try {
       gateNode = new AudioWorkletNode(ctx, 'sv-gate', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
       gateNode.port.onmessage = (e: MessageEvent) => {
-        const m = e.data as { type?: string; floorDb?: number; gainDb?: number; voiced?: boolean; singRef?: number; heardVoice?: boolean; bandRatio?: number; bandHops?: number };
+        const m = e.data as { type?: string; floorDb?: number; gainDb?: number; voiced?: boolean; singRef?: number; heardVoice?: boolean; bandRatio?: number; bandHops?: number; noiseDb?: number; nsDb?: number; steady?: boolean; steadyTones?: number; delayFrames?: number };
         if (m.type === 'gate') {
           gate.floorDb = m.floorDb ?? gate.floorDb;
           gate.gainDb = m.gainDb ?? gate.gainDb;
@@ -179,6 +196,11 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
           gate.heardVoice = m.heardVoice ?? gate.heardVoice;
           gate.bandRatio = m.bandRatio ?? gate.bandRatio;
           gate.bandHops = m.bandHops ?? gate.bandHops;
+          gate.noiseDb = m.noiseDb ?? gate.noiseDb;
+          gate.nsDb = m.nsDb ?? gate.nsDb;
+          gate.steady = m.steady ?? gate.steady;
+          gate.steadyTones = m.steadyTones ?? gate.steadyTones;
+          gate.delayFrames = m.delayFrames ?? gate.delayFrames;
         }
       };
     } catch {
@@ -371,7 +393,7 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
   riderIn.connect(riderMeter);
   safety.output.connect(output);
 
-  const latencyFrames = comp.latencyFrames + pcComp.latencyFrames + dsComp.latencyFrames + exShaper.latencyFrames + shaper.latencyFrames + safety.latencyFrames;
+  const latencyFrames = (gateNode ? GATE_DELAY_FRAMES : 0) + comp.latencyFrames + pcComp.latencyFrames + dsComp.latencyFrames + exShaper.latencyFrames + shaper.latencyFrames + safety.latencyFrames;
 
   let lastIrKey = '';
   let irTimer: ReturnType<typeof setTimeout> | undefined;

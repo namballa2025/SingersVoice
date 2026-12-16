@@ -9,7 +9,10 @@
  * One AudioContext per player, its worklets loaded once (plain gains and the native limiter where they cannot
  * be); `play` decodes, measures the track (remembered per track id), schedules both from any position on the
  * take's timeline and resolves at once; `seek` moves (playing or paused), `pause` holds the position, `stop`
- * cuts; `positionMs` is where the take is, on the audio clock; `close` lets the context go.
+ * cuts; `positionMs` is where the take is, on the audio clock; `close` lets the context go. `setVocalAt` (15 Dec)
+ * moves the vocal on the track's timeline while it plays — the review's Vocal alignment slider heard on the spot:
+ * the vocal's source alone is started again at its new place, sample-accurately against the running track, through
+ * the same rider and limiter (nothing of the mix is rebuilt, nothing dips).
  */
 import { WORKLET_MODULES } from './engine.ts';
 import { bufferLoudnessAsync, cachedLoudness, MIX_TARGETS, normalizationDb, rememberLoudness } from './loudness.ts';
@@ -33,6 +36,9 @@ export class TakePlayback {
   private readonly ready: Promise<boolean>;
   private bus: MixBus | null = null;
   private nodes: AudioBufferSourceNode[] = [];
+  /** The vocal's source and buffer while it plays (for `setVocalAt`). */
+  private vocalNode: AudioBufferSourceNode | null = null;
+  private vocalBuffer: AudioBuffer | null = null;
   private decoded = new Map<Blob, Promise<AudioBuffer>>();
   /** What plays (for a seek, which starts it again elsewhere). */
   private opts: TakePlayOptions | null = null;
@@ -121,6 +127,8 @@ export class TakePlayback {
       nodes.push(b);
       want++;
     }
+    this.vocalNode = null;
+    this.vocalBuffer = vocal;
     if (vocal && from < o.vocalAtMs + vocal.duration * 1000) {
       const v = this.ctx.createBufferSource();
       v.buffer = vocal;
@@ -131,10 +139,44 @@ export class TakePlayback {
       if (lead >= 0) v.start(at + lead);
       else v.start(at, -lead);
       nodes.push(v);
+      this.vocalNode = v;
       want++;
     }
     this.nodes = nodes;
     if (!want) o.onEnded?.();
+  }
+
+  /**
+   * The vocal's place on the track's timeline changed (ms): playing, the vocal alone starts again at its new place a
+   * few frames from now, through its own rider and limiter, against the track as it runs; paused, the next play takes it.
+   */
+  setVocalAt(vocalAtMs: number): void {
+    if (!this.opts) return;
+    if (this.opts.vocalAtMs === vocalAtMs) return;
+    this.opts = { ...this.opts, vocalAtMs };
+    const old = this.vocalNode;
+    const vocal = this.vocalBuffer;
+    const bus = this.bus;
+    if (!this.playing || !old || !vocal || !bus) return;
+    this.durationMs = Math.max(this.durationMs, vocalAtMs + vocal.duration * 1000);
+    const at = this.ctx.currentTime + 0.03;
+    const posMs = (at - this.originCtx) * 1000; // where the take is at `at`
+    const v = this.ctx.createBufferSource();
+    v.buffer = vocal;
+    v.onended = old.onended;
+    old.onended = null;
+    try {
+      old.stop(at);
+    } catch {
+      /* not started */
+    }
+    bus.swapVocal('take', v);
+    const lead = (vocalAtMs - posMs) / 1000;
+    if (lead >= 0) v.start(at + lead);
+    else if (-lead < vocal.duration) v.start(at, -lead);
+    else v.onended?.(new Event('ended')); // moved past its own end: nothing left of it to play
+    this.nodes = this.nodes.map((n) => (n === old ? v : n));
+    this.vocalNode = v;
   }
 
   /** Move to `ms` on the take's timeline: playing, it plays on from there; paused, it waits there. */

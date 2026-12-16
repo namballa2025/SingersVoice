@@ -1,6 +1,6 @@
 # Audio: the two listening modes, their levels and the vocal-loudness requirement
 
-Updated 15 Dec 2026. Read this before touching `apps/web/src/audio/*`, `packages/protocol/src/audio.ts`,
+Updated 15 Dec 2026 (evening). Read this before touching `apps/web/src/audio/*`, `packages/protocol/src/audio.ts`,
 `apps/web/public/worklets/*`, `apps/web/src/video/showRecorder.ts`, `apps/web/src/broadcast/*`.
 
 ## The two modes (the owner's words, 23 Nov 2026)
@@ -29,12 +29,12 @@ PUBLISH MODE — `PUBLISH_MIX` in `audio/loudness.ts`:
 
 | | Value | Meaning |
 |---|---|---|
-| track | **−12.8 LUFS** | the backing, normalised from whatever its file was mastered at (±18 dB range); 24 Nov: −14, a quarter louder than the −16 of 23 Nov (the owner's "+25 %"); **10 Dec: −12.8, +1.2 dB (the owner's "+15 %")** — the ears' track untouched (`EARS_TRACK_TRIM_DB` now −3.2) |
+| track | **−11.2 LUFS** | the backing, normalised from whatever its file was mastered at (±18 dB range); 24 Nov: −14, a quarter louder than the −16 of 23 Nov (the owner's "+25 %"); 10 Dec: −12.8, +1.2 dB (the owner's "+15 %"); **15 Dec evening: −11.2, +1.6 dB (the owner's "+20 %")** — and the ears' track up the same 20 % this time (`PERFORMER_MONITOR.trackLufs` −14.4; `EARS_TRACK_TRIM_DB` stays −3.2). Alone on the bus (no voice to duck under) it comes forward another 1.6 dB (the lift below): the lab measures the music alone at −10.7 (−9.6 wanted; the track's own −4 dBFS ceiling costs a decibel on a bass-heavy song this loud) |
 | Grand Studio | plate −13 dB wet | **10 Dec**: `GRAND_STUDIO` in `mixBus.ts` — the music through a 1.8 s plate built from delays, not a convolver (pre-delay 22 ms, 260 Hz–6.5 kHz; four all-passes of diffusion, then eight delay lines of 30–80 ms exchanging energy through a Householder matrix, each damped at 4.5 kHz and breathing 0.6 ms on its own slow sine) at −13 dB under itself (the lab measures the wet at −14.8 / −13.9 under the music), plus +1 dB of air at 9 kHz, between the pocket and the track's own limiter; the voice never goes through it; `new MixBus(ctx, worklets, { grandStudio: false })` turns it off (the lab's tone tests). A convolver was tried first and dropped: its long partitions run on a browser thread of their own that a straining machine starves — the broadcast's sound clicked in the sandbox's live e2e (3–4 steps in 6 s; 0 on the commit before) |
 | track ceiling | −4 dBFS | `TRACK_CEILING_DB`: the music's own limiter (2 ms lookahead) after the pocket, so a mastered track brought to −14 does not drive the sum's limiter by itself |
 | vocal | **−7.8** (K-weighted, LUFS-like) | each voice's rider target (`VOCAL_RIDER`, +26 dB lift / −12 cut, K-weighted, floor rule); 24 Nov: +1.2 dB (the owner's "+15 %") — **but the ceiling binds** (below) |
 | vocal ceiling | −1 dBFS | each voice's own limiter (`VOCAL_CEILING_DB`, release 50 ms) |
-| duck | **4 dB** | the music steps back under a voice within 40 ms of a phrase, back over 350 ms after it (`sv-ducker`); **10 Dec: 4, was 3** — the louder music ducks a decibel deeper under the voice, so while a phrase is sung the bed sits where it did and the voice keeps its place (lab §6: 3.2–5 LU over the music, the octave preset 1.9); between phrases the music is the full +1.2 dB louder |
+| duck | **−1.94 / +1.58 dB** | **15 Dec evening — the owner's "vocal-aware track gain": the music follows the voice: 20 % back (−1.94 dB, `duckDb`) while a voice is sung, 20 % forward (+1.58 dB, `liftDb`) while none is** — a swing of 3.5 dB around the track's level, within 40 ms of a phrase, 100 ms of hold after it, back over 350 ms (`sv-ducker`); the key is heard over −40 dBFS **and 8 dB over the voice bus's own floor** (a microphone's hiss between phrases is the floor, never a voice — the 15 Dec recording's duck stood on the static the whole song). 10 Dec: 4 dB back and nothing between (24 Nov: 3). Lab §6: the voice 3.5–4.9 LU over the music as it plays under it (Octave Down 2.5); the same ducker sits under the ears' track (engine.ts `earsDuck`, keyed by the singer's own voice) |
 | guard | **−5** (K-weighted) | the sum is only ever turned *down* past this line (controls pushed to +30) |
 | ceiling | −1.5 dBFS | `MIX_CEILING_DB`: the limiter + soft clip at the end of every bus (AAC overshoots ~0.5 dB; the e2e measures the file's true peak) |
 | track pocket | HPF 30 Hz, −2 dB shelf < 100 Hz, −1.5 dB @ 3 kHz (Q 0.8), +1 dB makeup | static, on every track |
@@ -56,9 +56,12 @@ so in the 24 Nov report.
 
 PERFORMER MODE — `PERFORMER_MONITOR` in `audio/loudness.ts`, **its own numbers, independent of PUBLISH_MIX**:
 `vocalDb = −15` (K-weighted): the singer's own voice in their ears, about half as loud as the published voice (the
-monitor's rider `MONITOR_RIDER`); `trackLufs = −16`: the track under the Backing level — the player's ears gain
-carries `EARS_TRACK_TRIM_DB = −16 − PUBLISH_MIX.trackLufs` (−2 dB from 24 Nov, −3.2 dB from 10 Dec) on top of the Backing
-level, so the ears' track stayed exactly where it was when the published track rose on 24 Nov and again on 10 Dec. Adjustable per singer: "Your voice in your ears"
+monitor's rider `MONITOR_RIDER`); `trackLufs = −14.4` (15 Dec evening: +20 % on the −16 of 24 Nov, the owner's word — the
+one time the ears' track moved with the published one): the track under the Backing level — the player's ears gain
+carries `EARS_TRACK_TRIM_DB = PERFORMER_MONITOR.trackLufs − PUBLISH_MIX.trackLufs` (−2 dB from 24 Nov, −3.2 dB from 10 Dec and
+still −3.2 from 15 Dec) on top of the Backing level, so the ears' track stayed exactly where it was when the published
+track rose on 24 Nov and 10 Dec, and rose with it on 15 Dec. The ears' track follows the singer's own voice the way the
+record's does (`earsDuck`, ±20 %). Adjustable per singer: "Your voice in your ears"
 (`audioSettings.monitorDb`, ±24 dB, 1.5 dB steps, default 0). Audio lab §7: the ears at −15.1 against the published
 rider's −8.0. Measured on the stage (studio e2e): the monitor's rider output −15 dB while the mix bus held the same
 voice near −9 dBFS RMS with the music ducked 3.0 dB.
@@ -69,8 +72,11 @@ The owner hears their own voice "a fraction of a second" late with Hear myself. 
 (the chain's lookaheads) was 10 ms with worklets — the browser's WaveShaperNode '2x' oversampling holds the signal
 128 frames (2.7 ms) at each of the chain's three shapers (exciter, saturation, the safety's soft clip) plus the
 safety limiter's 2 ms. 24 Nov: the three shapers run in our own `sv-shaper` worklet (2× oversampled through two
-31-tap half-band filters: 15 frames each, flat to 19 kHz, −54 dB stopband) — **the chain now holds the voice
-2.96 ms** (audio lab §1: measured = reported; the parallel paths still aligned, −43 dB). The capture asks for the
+31-tap half-band filters: 15 frames each, flat to 19 kHz, −54 dB stopband) — **the chain held the voice
+2.96 ms** (audio lab §1: measured = reported; the parallel paths still aligned, −43 dB). **15 Dec evening: 5.6 ms** —
+the gate's noise suppressor is a 128-frame short-time spectrum (2.7 ms, with the gate on or off, so the chain's hold
+never moves with the switch); the owner's brief of that evening (the static) weighed more than 2.7 ms, and the
+`EarsDelayNote` says the figure as it is (`chainLatencyMs`). The capture asks for the
 shortest buffer (`latency: { ideal: 128/48000 }` in `micConstraints`; Chrome/Safari honour it where the device can).
 The rest of what the singer hears is the device: microphone in + speakers out, 20–60 ms on a wired computer, 100–200
 more on Bluetooth — not the app's to fix; the Sound sheet says the figures (`EarsDelayNote`: the app's part, the
@@ -83,7 +89,9 @@ The Track / Vocal volume controls (PUBLISH MODE) start at **0 / 0** (`MIX_TRACK_
 the old mix work against the new one.
 
 The vocal chain's own rider (`voxforge.ts` `RIDER_TARGET_DB`) leaves the voice at −16 dBFS RMS; the engine's input
-leveller keeps raw mic peaks between −18 and −6 dBFS (trim −6…+12 dB). All 16 presets are level-matched: a −15 dBFS
+leveller keeps raw mic peaks between −18 and −6 dBFS (trim −6…+12 dB) — and raises the trim only when the gate has heard
+a voice within the last two seconds (15 Dec: a loud microphone's hiss peaks over the "singing" line too, and was lifted
+to +12 dB as quiet singing). All 16 presets are level-matched: a −15 dBFS
 voice leaves each within 0.6 dB of the others (−16.2…−16.8 dBFS), so a preset tap changes colour, never level.
 
 ## How the requirement evolved (why it is as it is)
@@ -261,6 +269,49 @@ analysis, the plan and the baseline are `docs/audio/current-state.md`, `gap-anal
   `dry.wav` and the record, the reload mid-take offered back and saved (6 778 ms for 6 735 sung); 0 discontinuities in
   the sandbox.
 
+## 15 Dec 2026 (evening): the static, the +20 % track, the vocal-aware track gain, the live vocal alignment
+
+The owner's brief ("SingersVoice – Audio Quality & Vocal/Track Gain Fixes", with PPD_15DEC.mp4 — the saved show of a
+5:24 song, 1920×1080 at 30 fps, AAC): (1) vocal alignment adjustments not reflected immediately — every change to take
+effect at once, the vocals synchronized throughout playback and recording; (2) significant static before the track
+begins (00:03 until it starts) and in the vocal gaps — intelligent noise suppression / gating that keeps the voice
+whole; (3) the default backing-track volume +20 %; (4) a vocal-aware track gain: −20 % with vocals, +20 % without,
+smooth, on a reliable VAD; (5) live and offline playback and the recordings alike, no duplicate processing, root causes.
+
+**What the file showed** (`ffmpeg`, spectrograms): 1.1 s of digital silence (the clean start of 10 Dec), then from 1.1
+to 11.3 s — before the music — broadband noise flat to 20 kHz at −14 dBFS RMS, as loud as the singing (−11), with two
+steady lines at ~1000 and ~1150 Hz (a whine: a USB line's 1 kHz, a monitor's coil) that run through the whole file;
+the hiss (12–20 kHz, where neither voice nor music has anything) at −34 dBFS before the music, −43 in the gaps, −36
+under the voice — 15–20 dB over a clean mix's; the music at −11.2 LUFS integrated, the Track volume at +21 dB and the
+Vocal at +16.5 in the review (the owner fighting the balance). **Root cause** (the lab reproduced it with a −36 dBFS
+hiss and the whines at −40, "0d"): the gate took the whine for a voice — a steady tone is periodic, the one thing the
+gate asked of a first voice — and `thresholdMax` let a floor over −34 dBFS past the room test; open, the microphone's
+static went through the parallel compressor's makeup, the chain's rider and the mix bus's rider (whose floor rule
+measured the floor after the gate's own closing and so saw a quiet "room") up to the vocal target: −19 dBFS at the
+chain's output in the lab (−52.7 now), −11 in the file; the duck keyed on it and held the music 4 dB down the whole
+song. The input leveller added +12 dB of trim on top, taking the hiss's peaks for quiet singing.
+
+**Done** (the gate's six rules and the suppressor: "The voice gate" below; the duck and the levels: the tables above):
+- the gate rebuilt and the noise suppressor inside it (2.7 ms, both modes — there is one chain); the leveller raises
+  the trim only after a voice; the "Noisy microphone" chip (`NoisyMicNotice`, `engine.inputNoiseDb`, over −45 dBFS);
+- `PUBLISH_MIX.trackLufs` −12.8 → −11.2 (+20 %), `PERFORMER_MONITOR.trackLufs` −16 → −14.4 (+20 %);
+- the duck replaced by the vocal-aware gain: `duckDb` 1.94 (−20 %) with a voice, `liftDb` 1.58 (+20 %) without, 100 ms
+  hold, the key 8 dB over the voice bus's own floor (`sv-ducker` v2, `DUCK`); the same stage under the ears' track
+  (`engine.earsDuck`, keyed by the singer's own voice) — live stage, Studio stage, every bus;
+- the review's Vocal alignment slider (±600 ms now, was ±300: the owner's take needed the whole +300) heard on the spot
+  while the take plays (`TakePlayback.setVocalAt`: the vocal's source alone started again at its new place, through
+  its own rider and limiter — `MixBus.swapVocal`; nothing rebuilt, nothing dips); a nudge of 20 ms or more kept with a
+  saved take is remembered for the next take on this device (`rememberDeviceLatency(…, 'review')`), and said so.
+- What was NOT done and why: the browser's own `noiseSuppression` stays off (a speech suppressor mangles singing); no
+  second processing path for PUBLISH — the one chain serves both modes, the mix bus adds no suppression of its own.
+
+**Measured**: audio lab 162 (§0d above; §6: the music alone −10.7 LUFS — the target −11.2 plus the 1.6 lift, less what
+the track's −4 dBFS ceiling costs a bass-heavy song this loud; the voice 3.5–4.9 LU over the music as it plays under
+it, Octave Down 2.5; the limiter 2.6–2.8 LU on the sung part, up to 3 allowed now; the vocal-aware gain −3.4 dB under
+a phrase against the music between phrases, back within 0.9 dB a second after); the studio e2e's stage readings and
+saved file (`verification.md`). The owner's own file cannot be re-rendered (it is the mix, not the microphone): the
+lab's §0d is the before/after on its case.
+
 ## The voice gate and the howl suppressor (24 Nov evening; both modes, at the chain's start)
 
 The vocal chain starts `trim → sv-howl → sv-gate → pitch → …` (`voxforge.ts`); both stages are before every
@@ -282,6 +333,36 @@ and a −30 dBFS breath right after a phrase −16 dB (its second half) at the c
 period), a leading "s" untouched. The singer's control is unchanged (Voice gate on/off, "Room and breaths turned
 down"); the gate reports `{ floorDb, gainDb, voiced, singRef, heardVoice, bandRatio, bandHops }` for support and the
 e2es. 10 Dec: it starts closed and the 'loud' / 'bright' / bright-transient rules wait for the first voice (above).
+**15 Dec evening (the owner's recording of the day — ten seconds of static at the level of the singing before the
+music, static in every gap, a whine throughout; see "15 Dec evening" below):** (1) `thresholdMax` (a level over −34 dBFS
+counting as singing whatever the floor) is gone — it let a loud floor through; instead the floor no longer rises while a
+voiced hop holds the gate, so a long phrase cannot lift it into itself (the reason the escape existed); (2) the floor
+starts right: the quietest 4 ms of the stage's first fifth of a second is the floor it starts from (unless a clear voice
+was in that fifth — a reset mid-phrase, the lobby's talk — then the room is not known yet and the floor climbs instead),
+nothing opens the gate during that fifth, and the floor then climbs 60 dB/s for two seconds; (3) before any voice has
+been heard a voiced hop also wants an ONSET (6 dB over the quietest of the last third of a second) or a window that is
+alive (periods moving over 1 % or levels over 1.5 dB — a voice already singing when the stage starts; a whine shows
+neither); (4) a STEADY TONE — periods within 0.4 % and levels within 0.5 dB of themselves over a third of a second, the
+spectrum pure (three adjacent bins of the suppressor's frame carrying 80 % of the energy), for 1.5 s on end — is a
+machine, not a singer: it closes the gate and raises the floor to itself; (5) a note that is going (voiced within the
+last 0.3 s) is followed down to 2 dB over the floor, so a phrase's quiet end and a held note's fade stay a voice; (6)
+**the noise suppressor** (same worklet): a 128-frame / 64-hop short-time spectrum (root-Hann in and out, 2.7 ms of
+delay) learns the noise's spectrum while the gate is closed and the input within 10 dB of its floor (a one-second
+follower, the same up and down — a one-sided one reads the noise low), then takes it out of every frame with a
+decision-directed Wiener gain per bin (Ephraim–Malah's smoothing, 0.98 per 128 frames: no musical noise), never
+deeper than 15 dB; the gate's own gain is applied after, on the delayed signal. A clean microphone's noise is too quiet
+to learn as anything and nothing is changed; the gate off is a plain 128-frame delay. Reports `noiseDb` (the microphone's
+noise as learnt, at the chain's input), `nsDb` (what the suppressor took out of the last quarter second), `steady`,
+`steadyTones`, `delayFrames` — engine.ts turns `noiseDb` less the trim into `inputNoiseDb` and the stage shows a
+"Noisy microphone" chip over −45 dBFS (`NoisyMicNotice`: turn off the system's microphone boost, keep the microphone
+away from the computer, try another). Measured (audio lab §0d, the recording's case — hiss −36 dBFS, whines at 1000 and
+1150 Hz at −40, phrases at −16): the noise before the first phrase leaves the chain at −52.7 dBFS (−19.2 with the gate
+off — the chain's own makeup had lifted it), a take with no voice at all −52.7 throughout and no voice ever heard, the
+breaks 35 dB under the sung phrase, the whine −67 (−40 in), the voice within 0.1 dB of the clean render, the hiss under
+the voice (8–16 kHz) 12.6 dB down; through the mix bus the voice bus sits 25–45 dB under the singing in every break
+(the recording's: 3 dB under). Unit (`gateWorklet.test.ts`): the spectrum path bit-exact one frame late, a −33 dBFS
+floor never opening the gate, a 1 kHz whine at the start never, one arriving later made the room within 1.5 s, a voice
+over a −36 hiss kept within 1.5 dB with the hiss under it 10 dB down, the gate off a plain delay.
 
 **`sv-howl` — a feedback suppressor** (`public/worklets/howl.js`). The squeaks at 00:30 and 01:46 of the same recording
 were pure tones (7.1 kHz; 9.25→9.43 kHz) with nothing beside them, growing 20 dB in two seconds: a loop closed by the

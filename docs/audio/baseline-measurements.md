@@ -8,7 +8,7 @@ not a device's. The procedure for a real device is §5 — its figures belong in
 
 | Figure | Value | How |
 |---|---|---|
-| The chain's hold on the voice (worklets) | **2.96 ms** (reported 2.96) | an impulse through the chain offline, the peak's position against the reported `latencyFrames` |
+| The chain's hold on the voice (worklets) | **5.63 ms** (reported 5.63; 2.96 before 15 Dec's noise suppressor, a 128-frame spectrum in the gate) | an impulse through the chain offline, the peak's position against the reported `latencyFrames` |
 | Parallel paths aligned | comb residual −43 dB | the chain's IR |
 | The pitch stage (tune / robot / octave / doubler presets) | +10–25 ms while it works | the worklet's `pitchDelayMs` |
 
