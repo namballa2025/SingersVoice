@@ -1,6 +1,6 @@
 # Audio: the two listening modes, their levels and the vocal-loudness requirement
 
-Updated 15 Dec 2026 (evening). Read this before touching `apps/web/src/audio/*`, `packages/protocol/src/audio.ts`,
+Updated 16 Dec 2026. Read this before touching `apps/web/src/audio/*`, `packages/protocol/src/audio.ts`,
 `apps/web/public/worklets/*`, `apps/web/src/video/showRecorder.ts`, `apps/web/src/broadcast/*`.
 
 ## The two modes (the owner's words, 23 Nov 2026)
@@ -312,6 +312,70 @@ a phrase against the music between phrases, back within 0.9 dB a second after); 
 saved file (`verification.md`). The owner's own file cannot be re-rendered (it is the mix, not the microphone): the
 lab's §0d is the before/after on its case.
 
+## 16 Dec 2026: the desk microphone on speakers — bangs between phrases, quiet lines cut, the track "you hear"
+
+The owner's recording of that night (16DECTrial.mp4, 95 s, a screen recording whose sound is the HyperX QuadCast's own
+capture — mono, the room as the microphone hears it, boosted ~12 dB and clipped): "lot of banging noises, bursting
+sounds, even when any keyboard key is pressed — disable any digital operations noises"; "the noise cancellation is
+dominating and muting vocals"; "the track volume does not impact at all, despite I bump it up"; "give the user a chance
+to cancel at any point and exit that screen".
+
+**What the file showed**: the owner listens on SPEAKERS (the "headphones recommended" chip on, "I'm on speakers" off,
+Hear myself ON): the music comes out of the room into the microphone; the three count-in clicks (1.2 s apart, 4.7 /
+5.9 / 7.1 s) reach full scale in the file; every key press and mouse click is a thump at 25–75 Hz (the mouse click on
+Finish at 93 s the biggest); the voice goes out of the speakers back into the microphone again (Hear myself on
+speakers: a loop). **Root causes**: (1) the gate's 'loud' / 'bright' / 'transient' rules opened on any click or thump
+once a voice had been heard, and the chain behind (the parallel compressor's makeup, the rider) lifted it to the
+voice's level — a bang; (2) the 15 Dec gate let its floor rise in every unvoiced hop — the room's music, periodic most
+of the time but not always, lifted the floor to itself and the singer then had to stand 8 dB over the MUSIC to open the
+gate: quiet lines cut ("muting vocals"); a quiet line over a loud hiss fell under the same 8 dB; (3) the Track volume on
+the stage's Sound sheet was PUBLISH MODE's balance — it moves only the saved mix, where the guard holds the whole under
+its line, so the owner's +10.5 (and +21 on 15 Dec) buried the voice in every recording while changing nothing in their
+ears; (4) during a take the only way out was the Home icon (a cancel with a confirm) — nothing said Cancel.
+
+**Done** (the gate's rules below; `lib/listening.ts`; `MixBalance.tsx`; `Sing.tsx`):
+- the gate (v3.1): loud / bright / transient count only WITHIN A PHRASE (within 0.6 s of a voiced hop); outside one a
+  loud or bright sound counts only once it has lasted 32 ms within 6 dB of its loudest (a word's "s", never a click's
+  ring); the shut gate goes 12 dB deeper than its range outside a phrase; the floor rises only outside a phrase; a
+  clear period (clarity ≥ 0.75) is a voice 4 dB over the floor; one very clear hop opens a closed gate (a phrase's
+  first vowel 5 ms sooner; the plosive before it is softened for the ~15–20 ms until the vowel — the price of no bangs);
+  the suppressor learns only from hops with no period at all for 53 ms on end, or after 2 s shut, or before the first
+  voice — never a quiet line, never music changing chord; a steady tone is told by a fractional period within 0.15 %,
+  a level within 2 dB and the NSDF's half-period dip ≥ 0.9 (a sine), for 1.5 s — a held note is never one; a tone found
+  once is known at once when it returns; a tone the level leaves upward gives the floor back;
+- the count-in click −18 dBFS (was −12), 1 kHz;
+- **the speakers mode** (`appSettings.output` auto / speakers / headphones; `lib/listening.ts` `onSpeakers`, `monitorOn`):
+  on speakers echo cancellation is on (the room's music and the count-in out of the microphone — `engine.setSpeakers`,
+  swapped in place like talk-back) and Hear myself is OFF (the loop); on headphones the cleanest voice and Hear myself
+  the singer's. 'auto' goes by the default output device's name (`headphonesLikely`: "Headphones (…)", earbuds, a
+  headset → headphones; "Speakers (HyperX QuadCast)" → speakers — the safe side; a browser's fake devices → unknown =
+  headphones); the stage's chip says which and flips on a tap; the Sound sheet and Settings carry the choice. The old
+  "I'm on speakers" tick (echo cancellation) became `output: 'speakers'` once;
+- **the track you hear** (`EarsTrack`): the stage's Sound sheet opens with the two things the singer hears — "Track in
+  your ears" / "Track from the speakers" (`backingGain`, now a 1.5 dB stepper, −24…+6 dB on the performer track level,
+  the 85 % default = −1.4 dB kept) and "Your voice in your ears" — and the recording's balance is NOT on the stage any
+  more: it sits on the review (beside the playback, heard) and in Settings, its labels say "in the recording" / "for the
+  audience" / "in the broadcast", its range is ±12 dB (`MIX_BALANCE_DB_MAX`; was ±30) and every stored balance went back
+  to 0 / 0 once more (`mixV5`). The ears' sum (the track up to +6 dB, the voice, the count-in) runs under the ears' own
+  limiter now (`engine.earsLimiter`, −1 dBFS, 1 ms of lookahead counted in `earsLatencyMs` and the delay note);
+- **Cancel during the take**: a plain Cancel beside Finish from the count-in on (and while paused) — stops, throws the
+  take away, leaves for the track list (a join: the performances); the Home icon does the same and goes Home. Both ask
+  once ("Stop and throw this take away?").
+
+**Measured**: audio lab §0e (the desk, through the whole chain: a key press −21 → −43 dBFS, a thump −25 → −62, a mouse
+click −15 → −45; the phrases and the "s" within 2 dB; a 3 s held note untouched, ripple 0.5 dB; a −31 dBFS line over a
+−38 hiss at the same level as over a clean room); the gate's unit tests (17: a quiet line 5 dB over the floor; clicks
+≥ 20 dB down while the "s" and the vowel pass; held notes at 120 / 250 / 440 Hz with a singer's slightest drift never
+steady; a whine after a phrase caught within 2 s and known when back; music in the room never lifting the floor into
+the singer; a quiet voice never learnt); the studio e2e §5d (speakers: AEC on, Hear myself off and out of reach; the
+chip tapped: AEC off, Hear myself back; the sheet's order; the track-you-hear stepper). **Not verifiable here**: the
+owner's own room — the lab's leak is synthetic; echo cancellation's residual on their speakers; whether the HyperX's
+jack reads as speakers on their Windows (one tap fixes it either way).
+
+**Trade-offs taken** (`decisions.md`): a phrase's first plosive after a rest is softened for 15–20 ms (no bang is worth
+more); without echo cancellation the room's music is learnt as the noise in long breaks and shaves the next phrase
+by up to 4 dB (the speakers mode is the cure); a whine within 6 dB of the singing is not caught by the steady rule.
+
 ## The voice gate and the howl suppressor (24 Nov evening; both modes, at the chain's start)
 
 The vocal chain starts `trim → sv-howl → sv-gate → pitch → …` (`voxforge.ts`); both stages are before every
@@ -363,6 +427,19 @@ the voice (8–16 kHz) 12.6 dB down; through the mix bus the voice bus sits 25�
 (the recording's: 3 dB under). Unit (`gateWorklet.test.ts`): the spectrum path bit-exact one frame late, a −33 dBFS
 floor never opening the gate, a 1 kHz whine at the start never, one arriving later made the room within 1.5 s, a voice
 over a −36 hiss kept within 1.5 dB with the hiss under it 10 dB down, the gate off a plain delay.
+**16 Dec (the desk microphone on speakers; "16 Dec 2026" above):** (7) `loud`, `bright` and `transient` only within a
+phrase (`PHRASE_S` 0.6 s of a voiced hop) — outside one a loud or bright sound counts once it has lasted `SUSTAIN_HOPS`
+(6, 32 ms) within `SUSTAIN_DB` (6) of its loudest; (8) the shut gate `DEEP_DB` (12) deeper than its range outside a
+phrase; (9) the floor rises only outside a phrase (15 Dec: only in unvoiced hops); (10) a period of clarity ≥
+`CLARITY_CLEAR` (0.75) is a voice `VOICED_OVER_ROOM_DB` (4) over the floor, the full `offset` otherwise; (11) one hop of
+clarity ≥ 0.8 opens a CLOSED gate (not only the first voice); (12) the period is found on every hop that carries
+anything and the suppressor learns only from runs of `NS_LEARN_RUN` (10) hops under `NS_LEARN_CLARITY` (0.35), or after
+`NS_LEARN_CLOSED_S` (2) shut, or before the first voice, within 6 dB of the floor — and uses its model only after
+`NS_INIT_HOPS`; (13) the steady tone: the period to a fraction of a sample (a parabola over the NSDF peak), within
+`STEADY_PERIOD` 0.15 %, the level within `STEADY_LEVEL_DB` 2, the NSDF half a period in at least `STEADY_DIP` 0.9 below
+zero (a sine; the 128-bin purity is gone — it read 0.95 for every low voice), for 1.5 s; a tone found once is known
+(`STEADY_KNOWN_DB` 2, 1 % of period) and steady at once; a tone the level leaves UPWARD gives the floor back
+(`floorBeforeSteady`); the NSDF table starts one lag under 1 kHz so a 1 kHz tone is found as itself.
 
 **`sv-howl` — a feedback suppressor** (`public/worklets/howl.js`). The squeaks at 00:30 and 01:46 of the same recording
 were pure tones (7.1 kHz; 9.25→9.43 kHz) with nothing beside them, growing 20 dB in two seconds: a loop closed by the

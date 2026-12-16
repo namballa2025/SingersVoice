@@ -2,6 +2,31 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026 — the desk microphone on speakers: bangs, quiet lines cut, the track "you hear", Cancel (16DECTrial.mp4)
+- The owner (16 Dec 00:31, with 16DECTrial.mp4 and a Sound-sheet screenshot — Track volume +10.5 dB): "Lot of banging
+  noises, bursting sounds, even when any keyboard key is pressed, please disable any digital operations noises to be
+  captured"; "give the user a chance to cancel operation at any given point and exit out of that screen"; "the noise
+  cancellation is dominating and muting vocals"; "the track volume does not impact at all, despite I bump it up".
+- What the file showed (`audio-modes.md` "16 Dec 2026"): a mono capture of the HyperX itself, the owner on speakers with
+  Hear myself on; the count-in clicks at full scale; key presses and clicks as 25–75 Hz thumps; the music from the
+  speakers in the microphone. Root causes: the gate opening on any click after the first voice (the chain's makeup
+  behind it); the floor lifted to the room's music in its unvoiced hops (the singer then 8 dB under "the room"); the
+  stage's Track volume being the recording's balance (+10.5 and +21 dB there buried the voice in the recordings); no
+  visible Cancel during a take.
+- Done: the gate v3.1 (phrase-bound evidence, the deeper shut, the floor only outside phrases, a clear period 4 dB over
+  the floor, the suppressor's learning, the steady tone by the NSDF dip and a fractional period); the count-in click
+  −18 dBFS; the speakers mode (echo cancellation on, Hear myself off, auto-detected, one tap to override); the stage's
+  Sound sheet with the track you hear (a dB stepper, −24…+6) and your voice first, the recording's balance on the review
+  and in Settings only, ±12 dB, reset to 0 / 0 once (`mixV5`); the ears' limiter; Cancel beside Finish during a take.
+- Corrections during the work: the first cut bound every non-voiced rule to a phrase and lost a phrase-initial "s"
+  whole — the sustained rule (32 ms) brought it back; a first cut of "learn only from periodless hops" never learnt the
+  15 Dec whine (periodic) — the long-shut and before-first-voice paths restored §0d; a first cut of "learn from any
+  low-clarity hop" learnt music changing chord; the 128-bin purity read 0.95 for every held note (useless), the NSDF
+  dip replaced it; the 1 kHz whine was found as 500 Hz (the NSDF table started at its lag — one lag under now); the
+  level-steadiness tolerance of 0.5 dB failed on a whine with a hiss 15 dB under it (2 dB now, the dip carrying the
+  decision). The lab's clean-start "first 30 ms" check became "first 50 ms" (the vowel from silence opens on its first
+  clear period, 15–20 ms in); its sibilant check still passes within 2 dB.
+
 ## 15 Dec 2026 (evening) — the static, the +20 % track, the vocal-aware track gain, the live vocal alignment (PPD_15DEC.mp4)
 - The owner (15 Dec 22:35, with PPD_15DEC.mp4): "Vocal alignment adjustments are not reflected immediately"; "significant
   static/noise is audible before the track begins (00:03 until it starts) and remains noticeable during vocal gaps" —

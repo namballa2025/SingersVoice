@@ -1,6 +1,15 @@
-/** The device's Track / Vocal controls: dB offsets on a mix that is already balanced (see mixBus.ts). */
+import { MIX_BALANCE_DB_MAX } from '@singersvoice/protocol';
+
+/** The widest a gain control goes (dB): `dbToGain` clamps here (the track's normalisation spans ±18 within it). */
 export const MIX_DB_MIN = -30;
 export const MIX_DB_MAX = 30;
+/**
+ * The device's Track / Vocal controls (PUBLISH MODE): dB offsets on a mix that is already balanced (see mixBus.ts), ±12
+ * since 16 Dec (±30 before): a track pushed +21 dB — set on the stage to hear the music, where the ears' own level
+ * belonged — had the guard hold the whole mix under its line and the voice buried under the music in every recording.
+ */
+export const MIX_BALANCE_MIN = -MIX_BALANCE_DB_MAX;
+export const MIX_BALANCE_MAX = MIX_BALANCE_DB_MAX;
 /**
  * Where the two controls start: at 0 / 0 — the mix itself is right (loudness.ts PUBLISH_MIX: the music full at
  * −16 LUFS, the voice in front at −9, ducked under, the whole near a record's −10 LUFS); the controls are the

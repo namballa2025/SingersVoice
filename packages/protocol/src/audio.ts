@@ -311,6 +311,12 @@ export function totalSemitones(p: VoxForgeParams): number {
 }
 
 /** Saved as `SingersVoice/Config/audio_plugin_settings.json`. */
+/** PUBLISH MODE's Track / Vocal balance (dB) on top of the mix: ±12 (16 Dec; ±30 before — a +21 dB track buried every voice behind the guard). */
+export const MIX_BALANCE_DB_MAX = 12;
+/** The ears' track level (`backingGain`, a plain gain on the performer track level): −24 dB to +6 dB (16 Dec; 0…1 before). */
+export const EARS_TRACK_GAIN_MIN = Math.pow(10, -24 / 20);
+export const EARS_TRACK_GAIN_MAX = Math.pow(10, 6 / 20);
+
 export interface AudioPluginSettings {
   schema: 'singersvoice.audio-plugin-settings.v2';
   updatedAt: string;
@@ -318,6 +324,7 @@ export interface AudioPluginSettings {
   params: VoxForgeParams;
   userPresets: VoxForgePreset[];
   monitor: boolean;
+  /** The track the singer hears (PERFORMER MODE), as a plain gain on the performer track level: EARS_TRACK_GAIN_MIN…MAX (−24…+6 dB; 16 Dec, was 0…1). */
   backingGain: number;
   /** PERFORMER MODE: the singer's own voice in their ears, relative to the mode's level (dB, ±24; 0 = about half as loud as the published voice). */
   monitorDb: number;

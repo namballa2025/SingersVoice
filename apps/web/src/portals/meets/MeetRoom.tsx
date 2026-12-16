@@ -23,7 +23,7 @@ import { IcCamera, IcCameraOff, IcChat, IcCheck, IcHeadphones, IcImage, IcMic, I
 import { KaraokeVideo } from '../../components/KaraokeVideo.tsx';
 import { CueDeck, LyricsPanel } from '../../components/LyricsPanel.tsx';
 import { LiveShow, useLiveStatus, type LiveShowState } from '../../components/LiveShow.tsx';
-import { EarsDelayNote, EarsLevel, MixBalance } from '../../components/MixBalance.tsx';
+import { EarsDelayNote, EarsLevel, EarsTrack, ListeningChip, ListeningChoice, MixBalance } from '../../components/MixBalance.tsx';
 import { audienceLine } from './audience.ts';
 import { PictureChoices } from '../../components/PictureChoices.tsx';
 import { SoundSettingsPanel } from '../../components/SoundPreview.tsx';
@@ -37,6 +37,7 @@ import { recordAccess } from '../../lib/registry.ts';
 import { shareOrCopy } from '../../lib/download.ts';
 import { href, safeHref } from '../../lib/nav.ts';
 import { isIOS, keepAwake } from '../../lib/platform.ts';
+import { monitorOn, onSpeakers, watchOutputs } from '../../lib/listening.ts';
 import { errorText, toast } from '../../lib/toast.ts';
 import { canPublish as canPublishSignal } from '../../state/session.ts';
 import { appSettings, audioSettings, updateApp, updateAudio } from '../../state/settings.ts';
@@ -68,6 +69,12 @@ export function MeetRoom(props: { id: string }) {
   const snap = session.snapshot.value;
   const you = session.you.value;
   const meet = snap?.meet ?? null;
+  // Speakers or headphones changed (the lobby's choice, the chip, a device coming or going): the microphone follows at once.
+  const roomSpeakers = onSpeakers.value;
+  useEffect(() => {
+    engineRef.current?.setSpeakers(roomSpeakers);
+    engineRef.current?.setMonitor(monitorOn.peek());
+  }, [roomSpeakers]);
 
   useEffect(() => {
     if (!controlConfigured.value) return;
@@ -87,8 +94,10 @@ export function MeetRoom(props: { id: string }) {
     // (a page kept in the back/forward cache and shown again is back on its slot while the grace lasts, or seated afresh).
     const onHide = () => session.away();
     window.addEventListener('pagehide', onHide);
+    const stopWatching = watchOutputs(); // speakers or headphones (lib/listening.ts), kept fresh while in the room
     return () => {
       gone = true;
+      stopWatching();
       window.removeEventListener('pagehide', onHide);
       // Unmounted = you left the meet (Leave, another meet, sign-out): free the slot right away.
       void session.leave();
@@ -735,6 +744,7 @@ function Lobby(props: {
                       {props.micBusy ? <Spinner /> : <IcMic />} Turn my mic on
                     </button>
                   )}
+                  {micOpen && <ListeningChoice compact />}
                   {micOpen && <MicStatus engine={props.engine} onChange={() => void reopenMic(props.engine, props.camera)} />}
                   {micOpen && <PhoneMicNotice engine={props.engine} onPicked={() => void reopenMic(props.engine, props.camera)} />}
                   {micOpen && !live && <span class="chip ok" data-talkback="1" title="Until the countdown, the singers on stage hear each other and the audience hears the stage; once the song runs, nobody on stage hears anyone else">Talk-back on · headphones recommended</span>}
@@ -1064,12 +1074,14 @@ function LiveStage(props: {
   const pb = meet.playback ?? { state: 'idle' as const, offsetMs: 0, pausedAtMs: 0, pauseAtEpochMs: null, epoch: 0 };
   const pauseTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
+  const speakers = onSpeakers.value;
   useEffect(() => {
     engine.applyFx(audio.params);
-    engine.setMonitor(audio.monitor);
+    engine.setMonitor(monitorOn.peek()); // never on speakers (16 Dec)
+    engine.setSpeakers(speakers);
     engine.setMonitorLevel(audio.monitorDb);
     engine.player?.setGain(audio.backingGain);
-  }, [audio]);
+  }, [audio, speakers]);
 
   // The room's stage (camera, cut-out, mesh) is already running since the lobby; here it stands in its own strip under the lyrics, the singers filling it as on the lobby stage.
   const camOn = stage.camOn;
@@ -1287,6 +1299,7 @@ function LiveStage(props: {
               Say 3 · 2 · 1 with the clicks — that times your earphones for the mix
             </span>
           )}
+          <ListeningChip />
           <PhoneMicNotice engine={engine} onPicked={() => void reopenMic(engine, camera)} onOpenSound={() => setFxOpen(true)} />
           <NoisyMicNotice engine={engine} />
           <NoticeCenter open="below" />
@@ -1350,11 +1363,13 @@ function LiveStage(props: {
                 <IcX size={16} />
               </button>
             </div>
+            <ListeningChoice compact />
+            <EarsTrack compact />
+            <EarsLevel compact />
+            {monitorOn.value && <EarsDelayNote engine={engine} />}
             <PresetChips value={audio} onChange={updateAudio} />
             <MicStatus engine={engine} onChange={() => void reopenMic(engine, camera)} />
-            <MixBalance />
-            <EarsLevel compact />
-            {audio.monitor && <EarsDelayNote engine={engine} />}
+            <MixBalance what="for the audience" />
             <details class="tweaks">
               <summary>Tweak the voice FX — every control of the vocal chain, live on your voice</summary>
               <FxPanel value={audio} onChange={updateAudio} compact />
@@ -1374,7 +1389,7 @@ function LiveStage(props: {
             <button class={`btn icon ${pictureOpen ? 'on' : ''}`} aria-label="My picture" title="My picture: me on the stage or my camera as it is; Auto zoom on or off — the same choices as in the Studio" aria-pressed={pictureOpen} disabled={!stage.videoAllowed} onClick={() => setPictureOpen((o) => !o)}>
               <IcZoom />
             </button>
-            <button class={`btn icon ${audio.monitor ? 'on' : ''}`} aria-label="Hear myself" title="Hear myself (use headphones)" onClick={() => updateAudio({ monitor: !audio.monitor })}>
+            <button class={`btn icon ${monitorOn.value ? 'on' : ''}`} aria-label="Hear myself" title={speakers ? 'Hear myself is for headphones — on speakers it would feed back' : 'Hear myself (headphones)'} disabled={speakers} data-hear-myself={monitorOn.value ? 'on' : 'off'} onClick={() => updateAudio({ monitor: !audio.monitor })}>
               <IcHeadphones />
             </button>
             <button class={`btn icon ${fxOpen ? 'on' : ''}`} aria-label="Sound" title="Sound: the voice preset and its tweaks, the microphone, the track and vocal volumes" aria-pressed={fxOpen} onClick={() => setFxOpen((o) => !o)}>

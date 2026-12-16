@@ -379,7 +379,7 @@ API — `checkMediaPermissions`; Settings → Audio / Camera say what it holds, 
 when a device is blocked, say so on the stage with the way back in that browser's own words
 (`permissionHelp`: where Safari, Chrome, Android and the desktop browsers keep the switch) instead of
 a prompt that never comes — the song still runs with whatever was allowed. The saved device choices
-(`audioInputId`, `cameraDeviceId`, `cameraFacing`, `echoCancellation`) are preferences; a saved
+(`audioInputId`, `cameraDeviceId`, `cameraFacing`, `output` — speakers or headphones) are preferences; a saved
 choice never assumes the browser still allows the device. `video/stage.ts` places every
 performer in **one straight row**, as performers stand in a line across a stage: slots of one size,
 evenly spaced by stage slot, all on one floor (`ARC_LIFT` is 0 — no curve; `arcLift` remains the one
@@ -1204,7 +1204,7 @@ voice's band, the voice adding 8 dB to the mids and nothing to the whole.
   gates — unit-tested against the standard's 48 kHz table). A singer's device measures the decoded
   buffer in `BackingPlayer.load`; the show view decodes its blob once; both remember the result per
   track id (`sv.loudness` in localStorage). The player has two levels on purpose: `out` (normalised —
-  what the recording and the audience take) and `gain` (the singer's **Backing level in your ears**),
+  what the recording and the audience take) and `gain` (the singer's **Track in your ears** — the Backing level until 16 Dec),
   so turning the music down in your headphones never turns it down in the show — which is what used
   to make the recorded track "bleak" and the knobs go to +12. **Then its pocket** (`trackPocket`,
   `TRACK_POCKET`): the rumble under 30 Hz gone, a 2 dB low shelf under 100 Hz and 1.5 dB off a wide
@@ -1317,7 +1317,12 @@ and a factory preset chosen by name always means its current values.
 The microphone is opened **raw** — no browser echo cancellation, noise suppression or automatic
 gain (all three chop and thin a singing voice; AGC pumps, AEC ducks the voice whenever it
 correlates with the music) — mono, at the device's own rate. Echo cancellation is on only when the
-singer says *I'm on speakers* (the track would otherwise leak into the mic) — and, in a live meet,
+singer is on SPEAKERS (16 Dec, `lib/listening.ts`: the singer's own word — the stage's chip, the Sound sheet,
+Settings — or, on 'auto', the browser's guess from the default output device's name; "Speakers (HyperX
+QuadCast)" reads as speakers, "Headphones (…)" as headphones, a browser's fake devices as unknown = headphones;
+on speakers the room's music and the count-in come back out of the microphone, and Hear myself is off — the voice
+out of the speakers into the microphone again is a loop; `AudioEngine.setSpeakers` changes it in place the way
+talk-back does) — and, in a live meet,
 while talk-back plays (between songs, during a pause: the other singers' voices out of this device's
 speakers would otherwise come back through its mic to everyone, late, and loop between two phones on
 speakers): `AudioEngine.setTalkback` asks the live track for it (`applyConstraints` — Firefox
@@ -1454,8 +1459,12 @@ button back): the mix itself has the voice in front of the music (`MIX_TARGETS`,
 under the same guard and ceiling. **The singer's own ears are PERFORMER MODE**: the voice goes to the
 monitor through a rider of its own (`AudioEngine.rideMonitor`, `MONITOR_RIDER` to `PERFORMER_MONITOR`: half
 as loud as the published voice, plus the singer's *Your voice in your ears* offset — `setMonitorLevel`,
-`AudioPluginSettings.monitorDb`) over the track at their Backing level; the recording and the broadcast
-(PUBLISH MODE) are set apart from it, and a stronger published voice never reaches the ears.
+`AudioPluginSettings.monitorDb`) over the track at their own level (*Track in your ears* — 16 Dec: a 1.5 dB stepper
+from −24 to +6 dB on the performer track level, the first thing on the stage's Sound sheet, `backingGain`); the
+recording and the broadcast (PUBLISH MODE) are set apart from it, and a stronger published voice never reaches the
+ears. Everything bound for the ears — the track, the voice, the count-in — passes the ears' own limiter
+(`engine.earsLimiter`, −1 dBFS, a millisecond of lookahead counted in the delay note), so a loud chorus with a loud
+singer never clips on the way out.
 
 ## Data formats
 

@@ -60,13 +60,20 @@ export function bytes(n: number): string {
   return `${(n / 1024 ** 3).toFixed(2)} GB`;
 }
 
-/** Best guess whether headphones are in use (unreliable on the web; used only for the tip). */
+/**
+ * Best guess whether headphones are the output (lib/listening.ts decides what follows): the DEFAULT output device's
+ * name when the browser gives one ("Default - Headphones (Realtek(R) Audio)", "AirPods", a headset), else the first
+ * output's; null when it cannot tell — no output devices, or no names yet (names come once a microphone or camera
+ * has been allowed). Unreliable on the web by nature: the singer's own word on the stage overrides it.
+ */
 export async function headphonesLikely(): Promise<boolean | null> {
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
-    const outs = devices.filter((d) => d.kind === 'audiooutput');
+    const outs = devices.filter((d) => d.kind === 'audiooutput' && d.label);
     if (!outs.length) return null;
-    return outs.some((d) => /head|ear|bud|airpod|bluetooth|bt/i.test(d.label));
+    const def = outs.find((d) => d.deviceId === 'default') ?? outs[0]!;
+    if (/fake/i.test(def.label)) return null; // a browser's test devices (the labs, the e2es) say nothing about the room
+    return /head|ear|bud|airpod|bluetooth|\bbt\b/i.test(def.label);
   } catch {
     return null;
   }

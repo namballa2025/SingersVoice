@@ -25,7 +25,7 @@ Live build: **https://www.singersvoice.com/** (and, while the move is on, https:
 3. **Track Maker** → pick an mp3/m4a → paste lyrics (one line each) → choose singers + pattern → *Apply* → Timing:
    play and tap **Mark** on each line → *Review & save* → *Sing it now*.
    - Or **Library → Import** with an SVOld `*.trackmaker.json` + its mp3.
-4. **Sing** → *Start singing* (3-2-1) → sing → *Finish* → *Play mix* (seek anywhere, ±10 s, Pause) → **Save** (or *Discard*; *Cancel* at any point before).
+4. **Sing** → *Start singing* (3-2-1) → sing → *Finish* → *Play mix* (seek anywhere, ±10 s, Pause) → **Save** (or *Discard*; *Cancel* at any point — before Start, during the count-in, the song, a pause — leaves the stage with nothing saved).
 5. **Performances** → the take is listed (Temp/Kept); open → play / download.
 6. **Settings** → VoxForge presets (try *Hard Tune* with auto-tune) — *Preview my voice* hears each one live, every tweak applied as it is made, *Save my sound* writes the Config files now; text size A++ / Max; backgrounds (**NONE** shows the camera picture as it is). Audio → the Track / Vocal volume in the recording, the mix and the broadcast (0 / 0 to start — the mix itself puts the voice in front; *Default* brings them back). Camera → *Auto zoom* (off to start with: your picture framed once, still and centred; on: the picture pushes in on the face while you sing, back out to the chest when you stop, and follows you when you move).
 7. Turn the phone off-line (airplane mode) and reopen the app: the shell loads; device-mode tracks still play.
@@ -68,7 +68,13 @@ first phrase leaves the chain at least 30 dB under the gate-off render and under
 against −19.2 and −17), a take with no voice at all stays there throughout and no voice is ever heard, the breaks at
 least 30 dB under the phrase (35), the whine under −60 (−67), the voice within 1.5 dB of the clean render (0.1), the
 hiss under the voice (8–16 kHz) at least 8 dB down (12.6), the gate's learnt noise within −42…−30 (−35); through the
-mix bus the voice bus at least 25 dB under the singing in every break (25–45)); the chain's impulse
+mix bus the voice bus at least 25 dB under the singing in every break (25–45)); **the desk** (section 0e, 16 Dec —
+the owner's recording of that night: a desk microphone, every key press and mouse click a bang between phrases, quiet
+lines cut: through the whole chain a key press, a thump on the desk and a mouse click between two phrases leave at
+least 20 dB under what the chain made of them with the gate off (measured 21 / 37 / 30), the phrases around them
+within 0.5 dB, the "s" starting the next word within 4 dB (2), a note held straight for three seconds within 0.5 dB
+in its first and last second with no extra ripple; a −31 dBFS line sung over a −38 hiss — 5 dB over the floor the
+gate tracks — leaves within 3 dB of the same line over a clean room (0.1) and the gate heard it); the chain's impulse
 response has one arrival (every parallel path delay-matched, no comb filter) and the worklet chain holds
 the voice under 6 ms (PERFORMER MODE's share of what a singer hears late: the safety limiter's 2 ms, three
 `sv-shaper` stages of 15 frames and the gate's 128-frame spectrum — measured 5.63, the same as reported), the
@@ -332,17 +338,25 @@ file (frame by frame, through the Performances player):
   change — a camera driver frozen on a frame); the feed calls it frozen on its pixels within 7 s (measured 5.1), the
   stage restarts the camera by itself within 12 s (5.5): one video-only capture, the microphone, the recorder, the
   song and the audio context untouched, the picture flowing again, the take's vocal whole.
-- **Cancel**: before Start the stage has Cancel (back to the track list) and Home; during a take Cancel stops the song
-  and the recorder, throws the take away — no review — and returns to the stage.
+- **Cancel**: before Start the stage has Cancel (back to the track list) and Home; during a take (16 Dec) a plain
+  Cancel beside Finish — from the count-in on, while paused too — and Home both stop the song and the recorder, throw
+  the take away (no review) and leave the stage: Cancel for the track list, Home for Home; one confirm each.
+- **Speakers or headphones** (section 5d, 16 Dec): with the choice on speakers the microphone is captured with echo
+  cancellation and Hear myself is off and out of reach though the setting is on; the stage's chip tapped ("headphones")
+  captures it again without, Hear myself comes back, the choice is kept; the stage's Sound sheet opens with the track you
+  hear and your voice in your ears and carries no recording balance (that sits on the review); the track-you-hear
+  stepper goes from its 85 % start to 0 dB in one tap.
 - **The two listening modes on the stage**: with *Hear myself* on, the monitor's rider (PERFORMER MODE,
   `__svEngine.monitorOutDb`) is read beside the mix bus's voice meter (PUBLISH MODE, `__svShow.mixLevels()`)
   while the fake microphone sings — the ears within 3 dB of −15 (K-weighted), the bus's voice −13…−7 dBFS RMS
   with the music under it (15 Dec: the vocal-aware gain's reading negative while the singer is heard — measured
   −1.9, the full −1.94 with a voice, +1.58 without), the two at least 3.5 dB apart.
 - **The saved take's sound** (ffmpeg's EBU R128 on the file): −13…−7 LUFS integrated (measured −9.5), the sung
-  phrases at least −11 LUFS short-term and over the breaks (measured 0.2 LU over: since 15 Dec the music is +20 %
-  and comes forward another 20 % in the breaks by design, so the phrases need only stand over them — 1.6–2.6 before,
-  4.7 before 10 Dec), true peak under −0.5 dBFS (measured −1: the −1.5 ceiling and the AAC overshoot).
+  phrases at least −11 LUFS short-term and within 1.5 LU of the breaks either way (measured −0.3…+0.2: since 15 Dec
+  the music is 20 % back under the voice and 20 % forward in the breaks, so a phrase and a break land at the same
+  loudness by design — the voice's own standing over the music is the lab's measure, 3.5–4.9 LU; 16 Dec: the check
+  asked for the phrases over the breaks, a coin toss at 0.0 ± 0.3), true peak under −0.5 dBFS (measured −1: the −1.5
+  ceiling and the AAC overshoot).
 - **The permissions** (`lib/permissions.ts`, `video/capture.ts`): a phone that says it is an iPhone makes ONE
   getUserMedia for camera + microphone at the stage's entry, none at Start (the engine takes the camera's microphone),
   none for the next song (the microphone parked between songs); a computer opens the camera alone at entry and the

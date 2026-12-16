@@ -579,7 +579,7 @@ try {
     // 1.9 under a phrase: the breaks are 3.2 dB louder than on 10 Dec and the phrases carry 3.7 dB more music under the voice, so
     // the phrases stand only a little over the breaks now (the voice itself 3.6 LU over the ducked music: the audio lab's §6
     // measures that); wanted here: the phrases over the breaks at all, and at −11 or over.
-    check(sung - between >= 0 && sung >= -11, `the voice is in front in the file: the sung phrases at ${sung.toFixed(1)} LUFS short-term, the breaks between them at ${between.toFixed(1)} (${(sung - between).toFixed(1)} LU apart; 15 Dec: the music +20 % and forward another 20 % in the breaks, so the phrases need only stand over the breaks — the voice's own 3.6 LU over the ducked music is the lab's measure; 1.6–3.1 before 15 Dec)`);
+    check(Math.abs(sung - between) <= 1.5 && sung >= -11, `the file holds together: the sung phrases at ${sung.toFixed(1)} LUFS short-term, the breaks between them at ${between.toFixed(1)} (${(sung - between).toFixed(1)} LU apart, within 1.5 either way; 15 Dec: the music 20 % back under the voice and 20 % forward in the breaks, so a phrase — the voice over the ducked music — and a break — the music alone, forward — land at the same loudness by design (±0.3 run to run); the voice's own standing over the music, 3.5–4.9 LU, is the lab's measure. 16 Dec: was "the phrases over the breaks", a coin toss at 0.0 ± 0.3)`);
     check(peak <= -0.5, `nothing near full scale in the file (true peak ${peak} dBFS: the bus's −1.5 ceiling and the AAC encoder's overshoot)`);
     // The track's speed in the file (24 Nov: "the track must keep its exact speed, no slowing, speeding or drift"): two stretches
     // of the saved file located in the song by its sweep (audio-measure.mjs) — the distance between them on the song's clock is
@@ -621,6 +621,48 @@ try {
   check(busy.result !== null && busy.result.roundTripMs === null && busy.remembered === null, `a microphone that sings through the count-in measures nothing: ${JSON.stringify(busy.result)}`);
   await page.locator('[data-cancel-take]').click();
   await page.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
+
+  // ======== 5d. Speakers or headphones (16 Dec): on speakers the microphone is captured with echo cancellation and Hear
+  //              myself is off; said from the stage's chip, the microphone follows at once; the stage's Sound sheet carries
+  //              the track the singer hears and the recording's balance stays on the review ========
+  {
+    // A save from before 16 Dec: "I'm on speakers" ticked, the stage's Track volume pushed to +21 dB — the tick becomes the
+    // speakers choice, the balance goes back to 0 once (mixV5), and the controls' reach is ±12 from here on.
+    await page.evaluate(() => {
+      const { output: _o, mixV5: _m, ...rest } = JSON.parse(localStorage.getItem('sv.settings.app') || '{}');
+      localStorage.setItem('sv.settings.app', JSON.stringify({ ...rest, countIn: false, echoCancellation: true, trackDb: 21, vocalDb: 16.5 }));
+    });
+    await page.evaluate(() => localStorage.setItem('sv.settings.audio', JSON.stringify({ ...JSON.parse(localStorage.getItem('sv.settings.audio') || '{}'), monitor: true })));
+    await page.goto(url(`/studio/sing/${trackId}`), { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 60000 });
+    const migrated = await page.evaluate(() => JSON.parse(localStorage.getItem('sv.settings.app') || '{}'));
+    check(migrated.output === 'speakers' && migrated.mixV5 === true && migrated.trackDb === 0 && migrated.vocalDb === 0 && !('echoCancellation' in migrated), `an older save migrated: "I'm on speakers" → listening on ${migrated.output}; the +21 / +16.5 dB balance back to ${migrated.trackDb} / ${migrated.vocalDb} once (mixV5 ${migrated.mixV5})`);
+    await page.getByRole('button', { name: 'Start singing' }).click();
+    await page.locator('button', { hasText: 'Finish' }).waitFor({ timeout: 30000 });
+    await wait(2500);
+    const sp = await page.evaluate(() => ({ chip: document.querySelector('[data-listening-chip]')?.dataset.listeningChip, aec: window.__svEngine.inputInfo.value?.echoCancellation ?? null, hear: document.querySelector('[data-hear-myself]')?.dataset.hearMyself, hearDisabled: document.querySelector('[data-hear-myself]')?.disabled, monitorGain: window.__svEngine.monitor.gain.value, aecWanted: window.__svEngine.aecWanted }));
+    check(sp.chip === 'speakers' && sp.aec === true && sp.aecWanted === true, `on speakers: the chip says speakers, the microphone captured with echo cancellation (AEC ${sp.aec})`);
+    check(sp.hear === 'off' && sp.hearDisabled === true && sp.monitorGain < 0.01, `…and Hear myself off and out of reach (button ${sp.hear}, disabled ${sp.hearDisabled}; the monitor at ${sp.monitorGain.toFixed(3)}) though the setting is on`);
+    await page.locator('[data-listening-chip]').click(); // "I'm on headphones"
+    const hp = await until(async () => {
+      const r = await page.evaluate(() => ({ chip: document.querySelector('[data-listening-chip]')?.dataset.listeningChip, aec: window.__svEngine.inputInfo.value?.echoCancellation ?? null, hear: document.querySelector('[data-hear-myself]')?.dataset.hearMyself, monitorGain: window.__svEngine.monitor.gain.value, choice: JSON.parse(localStorage.getItem('sv.settings.app') || '{}').output }));
+      return r.chip === 'headphones' && r.aec === false && r.hear === 'on' && r.monitorGain > 0.5 ? r : null;
+    }, 15000);
+    check(hp !== null && hp.choice === 'headphones', `the chip tapped: headphones — the microphone captured again without echo cancellation, Hear myself back, the choice kept (${JSON.stringify(hp)})`);
+    await page.locator('[data-cancel-take]').click();
+    await page.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
+    await page.goto(url(`/studio/sing/${trackId}`), { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 60000 });
+    await page.getByRole('button', { name: 'Sound' }).click();
+    const sheet = await page.evaluate(() => ({ ears: document.querySelector('[data-what-you-hear] [data-mix="backingGain"]') !== null, voice: document.querySelector('[data-what-you-hear] [data-mix="monitorDb"]') !== null, recordingBalance: document.querySelector('[data-mix="trackDb"]') !== null, choice: document.querySelector('[data-listening-choice]') !== null }));
+    check(sheet.ears && sheet.voice && !sheet.recordingBalance && sheet.choice, `the stage's Sound sheet: the track you hear and your voice in your ears first (${sheet.ears}, ${sheet.voice}), the listening choice (${sheet.choice}), the recording's balance not here (${!sheet.recordingBalance}: it sits on the review)`);
+    await page.locator('[data-mix="backingGain"] [aria-label$=" up"]').click();
+    const bumped = await page.evaluate(() => ({ db: Number(document.querySelector('[data-mix="backingGain"]')?.dataset.db), gain: JSON.parse(localStorage.getItem('sv.settings.audio') || '{}').backingGain }));
+    check(bumped.db === 0 && Math.abs(bumped.gain - 1) < 0.01, `the track you hear, stepped up once from its 85 % start: ${bumped.db} dB (backingGain ${bumped.gain?.toFixed(3)})`);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => localStorage.setItem('sv.settings.app', JSON.stringify({ ...JSON.parse(localStorage.getItem('sv.settings.app') || '{}'), output: 'auto' })));
+    await page.evaluate(() => localStorage.setItem('sv.settings.audio', JSON.stringify({ ...JSON.parse(localStorage.getItem('sv.settings.audio') || '{}'), backingGain: 0.85 })));
+  }
 
   // ======== 5c. A page closed mid-take (15 Dec): the take written while singing is offered back on the Studio page, and saves ========
   {
@@ -740,11 +782,12 @@ try {
     await pg.getByRole('button', { name: 'Start singing' }).click();
     await pg.locator('button', { hasText: 'Finish' }).waitFor({ timeout: 30000 });
     await wait(2500);
+    check((await pg.locator('[data-cancel-take]').count()) === 1 && (await pg.locator('[data-cancel-home]').count()) === 1, 'during the take: a plain Cancel beside Finish, and Home (16 Dec: both stop, throw the take away and leave the stage)');
     await pg.locator('[data-cancel-take]').click(); // (the dialog is accepted by the page's handler)
     await pg.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
-    await pg.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 15000 });
-    const cancelled = await pg.evaluate(() => ({ review: document.querySelector('[data-review]') !== null, playing: Boolean(window.__svEngine.player && window.__svEngine.player.playing), recording: Boolean(window.__svEngine.recorder && window.__svEngine.recorder.recording) }));
-    check(!cancelled.review && !cancelled.playing && !cancelled.recording, 'Cancel during the take: the song and the recorder stopped, no review, back to the stage as before Start');
+    await pg.waitForURL(/\/studio\/sing\/?(\?.*)?$/, { timeout: 15000 }); // the stage left: the track list
+    const cancelled = await pg.evaluate(() => ({ review: document.querySelector('[data-review]') !== null, stage: document.querySelector('[data-cancel-stage]') !== null || document.querySelector('[data-cancel-take]') !== null, playing: Boolean(window.__svEngine.player && window.__svEngine.player.playing), recording: Boolean(window.__svEngine.recorder && window.__svEngine.recorder.recording) }));
+    check(!cancelled.review && !cancelled.stage && !cancelled.playing && !cancelled.recording, 'Cancel during the take: the song and the recorder stopped, no review, the stage left for the track list');
     await cam.ctx.close();
   }
 
@@ -883,7 +926,8 @@ try {
     await wait(1500);
     await pg.locator('[data-cancel-take]').click();
     await pg.locator('.toast', { hasText: /Take cancelled/ }).waitFor({ timeout: 15000 });
-    await pg.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 15000 });
+    await pg.goto(url(`/studio/sing/${trackId2}`), { waitUntil: 'networkidle' }); // (Cancel leaves the stage since 16 Dec)
+    await pg.getByRole('button', { name: 'Start singing' }).waitFor({ timeout: 60000 });
     await pg.evaluate(() => localStorage.removeItem('sv.audio.rtt'));
     await pg.getByRole('button', { name: 'Start singing' }).click();
     await pg.locator('[data-count-along]').waitFor({ timeout: 15000 });

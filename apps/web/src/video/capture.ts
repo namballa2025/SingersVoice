@@ -12,6 +12,7 @@
  */
 import { micConstraints, type AudioEngine } from '../audio/engine.ts';
 import { isIOS } from '../lib/platform.ts';
+import { monitorOn, onSpeakers, refreshOutputGuess } from '../lib/listening.ts';
 import { appSettings, audioSettings } from '../state/settings.ts';
 import type { Camera } from './camera.ts';
 import { cameraSize } from './enhance.ts';
@@ -19,7 +20,7 @@ import { cameraSize } from './enhance.ts';
 /** The microphone the saved settings ask for. */
 const wantedMic = () => {
   const app = appSettings.peek();
-  return micConstraints(app.audioInputId || undefined, app.echoCancellation);
+  return micConstraints(app.audioInputId || undefined, onSpeakers.peek());
 };
 
 /**
@@ -42,7 +43,7 @@ export async function openMicWithCamera(engine: AudioEngine, camera: Camera): Pr
   if (combined && !adopt) camera.close();
   const video = await engine.openMic({
     deviceId: app.audioInputId || undefined,
-    echoCancellation: app.echoCancellation,
+    echoCancellation: onSpeakers.peek(), // speakers: the room's music taken back out of the microphone (lib/listening.ts)
     adopt,
     video:
       combined && !adopt
@@ -53,8 +54,11 @@ export async function openMicWithCamera(engine: AudioEngine, camera: Camera): Pr
   });
   if (video) camera.adopt(video, app.cameraFacing);
   else if (app.cameraOn && !camera.on.value) await openCamera(camera).catch(() => undefined);
+  // The output devices have names now that a microphone is allowed: the speakers-or-headphones guess made afresh (a
+  // change lands through the stage's effect — the microphone captured again with echo cancellation, the monitor off).
+  void refreshOutputGuess();
   engine.applyFx(audio.params);
-  engine.setMonitor(audio.monitor);
+  engine.setMonitor(monitorOn.peek()); // never on speakers
   await openInstrument(engine);
 }
 

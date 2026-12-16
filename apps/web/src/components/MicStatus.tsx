@@ -6,6 +6,7 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { NOISY_MIC_DB, type AudioEngine } from '../audio/engine.ts';
+import { monitorOn } from '../lib/listening.ts';
 import { deviceMicInstead, listMics, type MicChoice } from '../lib/mics.ts';
 import { toast } from '../lib/toast.ts';
 import { appSettings, audioSettings, updateApp, updateAudio } from '../state/settings.ts';
@@ -84,16 +85,9 @@ export function MicStatus(props: { engine: AudioEngine | null; onChange?: () => 
   const instError = props.engine?.instrumentError.value ?? null;
   const app = appSettings.value;
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
-  const [speakersOut, setSpeakersOut] = useState(false);
   useEffect(() => {
     if (!info) return;
-    void navigator.mediaDevices?.enumerateDevices?.().then((d) => {
-      setMics(d.filter((x) => x.kind === 'audioinput'));
-      // The sound goes out through speakers (by the default output's name) → the track will leak into the mic unless echo cancellation is on.
-      const outs = d.filter((x) => x.kind === 'audiooutput');
-      const def = outs.find((x) => x.deviceId === 'default') ?? outs[0];
-      setSpeakersOut(Boolean(def && /speaker/i.test(def.label) && !/head|ear|bud|airpod/i.test(def.label)));
-    });
+    void navigator.mediaDevices?.enumerateDevices?.().then((d) => setMics(d.filter((x) => x.kind === 'audioinput')));
   }, [info?.label]);
   if (!info) return null;
   const khz = info.sampleRate ? `${Math.round(info.sampleRate / 1000)} kHz` : '';
@@ -101,7 +95,7 @@ export function MicStatus(props: { engine: AudioEngine | null; onChange?: () => 
   const audio = audioSettings.value;
   const ctx = props.engine?.ctx;
   const tuning = audio.params.pitchOn && (audio.params.autoStr > 0 || audio.params.octave !== 0 || audio.params.pitchSt !== 0 || audio.params.pitchCt !== 0);
-  const chainMs = ctx ? ((props.engine?.chain?.latencyFrames ?? 0) / ctx.sampleRate) * 1000 : 0;
+  const chainMs = ctx ? ((props.engine?.chain?.latencyFrames ?? 0) / ctx.sampleRate) * 1000 + (props.engine?.earsLatencyMs ?? 0) : 0;
   const monitorMs = ctx ? Math.round(((ctx.baseLatency || 0.01) + ((ctx as AudioContext & { outputLatency?: number }).outputLatency || 0.02) + 0.02) * 1000 + chainMs) + (tuning ? 46 : 0) : 0;
   const usbMic = /usb|quadcast|yeti|wave|snowball|at2020|nt-usb|audio interface|scarlett|focusrite/i.test(info.label || '');
   return (
@@ -118,35 +112,20 @@ export function MicStatus(props: { engine: AudioEngine | null; onChange?: () => 
             </span>
           )}
         </span>
-        <label class="small row" style="gap:6px">
-          <input
-            type="checkbox"
-            checked={app.echoCancellation}
-            onChange={(e) => {
-              updateApp({ echoCancellation: (e.currentTarget as HTMLInputElement).checked });
-              props.onChange?.();
-            }}
-          />
-          <span title="On speakers the track leaks into the mic; echo cancellation takes it back out. With headphones leave this off for the cleanest voice.">I'm on speakers</span>
-        </label>
+        {props.engine?.inputInfo.value?.echoCancellation && <span class="chip" data-aec-on>echo cancellation on (speakers)</span>}
       </div>
       {info.narrowband && (
         <div class="small">
           This microphone is a phone-call line (a Bluetooth headset's mic): the voice comes in thin and muffled. Keep listening on the headset if you like, but sing into another microphone:
         </div>
       )}
-      {audio.monitor && (
+      {monitorOn.value && (
         <div class="small" data-mic-monitor-hint>
           Hear myself comes back about {monitorMs} ms late through the browser — you hear yourself twice.{' '}
           {usbMic ? 'This microphone has its own headphone jack: listen there (no delay) and ' : 'For a clean monitor use your mic or interface\'s own headphone output and '}
           <button class="btn ghost sm" onClick={() => updateAudio({ monitor: false })}>
             switch Hear myself off
           </button>
-        </div>
-      )}
-      {speakersOut && !app.echoCancellation && (
-        <div class="small" data-mic-speakers-hint>
-          The sound is coming out of speakers: tick “I'm on speakers” so the track does not leak into your recording — or put on headphones for the cleanest voice.
         </div>
       )}
       {(info.narrowband || mics.length > 1) && (

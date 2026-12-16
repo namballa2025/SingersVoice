@@ -304,7 +304,7 @@ const results = await page.evaluate(async () => {
         burst: +rmsDb(d, 0.5, 0.85).toFixed(1),
         before: +rmsDb(d, 0.1, 0.35).toFixed(1),
         voice: +rmsDb(d, 2.3, 3.4).toFixed(1),
-        onset: +rmsDb(d, 2.0, 2.03).toFixed(1),
+        onset: +rmsDb(d, 2.0, 2.05).toFixed(1),
         later: +rmsDb(d, 4.3, 4.55).toFixed(1),
       };
     }
@@ -434,6 +434,99 @@ const results = await page.evaluate(async () => {
       const r = (await ctx.startRendering()).getChannelData(0);
       out.noisyMic.bus = { beforeDb: +rmsDb(r, 0.5, 2.8).toFixed(1), sungDb: +rmsDb(r, 3.3, 5.3).toFixed(1), gapDb: +rmsDb(r, 6.2, 6.9).toFixed(1), afterDb: +rmsDb(r, 10.5, 11.8).toFixed(1) };
     }
+  }
+
+  // 0e. The desk (16 Dec — the owner's recording of that night: a desk microphone, every key press and mouse click a bang
+  //     between the phrases, quiet lines cut): through the whole chain, a key press (a broadband click), a thump on the
+  //     desk (an 80 Hz ring) and a mouse click (a 3 kHz ring) between two phrases are turned down like the room, while the
+  //     phrases, a word's leading "s" and a held straight note are untouched; a quiet line sung 7 dB over a loud hiss is
+  //     a voice. The same chain with the gate off says what the noises would have been.
+  {
+    const SEC = 12;
+    /** A click at `at`: a 1 ms rise, an exponential fall of `decayMs`, noise or a ring at `hz`, `dbfs` peak. */
+    function click(ctx, at, dbfs, ms, decayMs, hz) {
+      const n = Math.round((ms / 1000) * RATE);
+      const buf = ctx.createBuffer(1, n, RATE);
+      const d = buf.getChannelData(0);
+      const a = Math.pow(10, dbfs / 20);
+      for (let i = 0; i < n; i++) {
+        const t = i / RATE;
+        const env = Math.min(1, t / 0.001) * Math.exp(-t / (decayMs / 1000));
+        d[i] = a * env * (hz ? Math.sin(2 * Math.PI * hz * t) : Math.random() * 2 - 1);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.start(at);
+      return src;
+    }
+    /** A held straight note at `hz`: no vibrato, a singer's slow drift (±0.6 %, ±0.3 %, ±0.15 %) and ±0.3 dB, eight harmonics, `dbfs` RMS. */
+    function held(ctx, hz, dbfs, seconds, from) {
+      const n = Math.round(seconds * RATE);
+      const buf = ctx.createBuffer(1, n, RATE);
+      const d = buf.getChannelData(0);
+      const amps = [1, 0.5, 0.33, 0.25, 0.2, 0.15, 0.12, 0.1];
+      let ph = 0;
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / RATE;
+        const f = hz * (1 + 0.006 * Math.sin(2 * Math.PI * 0.3 * t) + 0.003 * Math.sin(2 * Math.PI * 1.1 * t + 1) + 0.0015 * Math.sin(2 * Math.PI * 2.3 * t + 2));
+        ph += (2 * Math.PI * f) / RATE;
+        let v = 0;
+        for (let h = 0; h < amps.length; h++) v += amps[h] * Math.sin(ph * (h + 1));
+        v *= Math.pow(10, (0.3 * Math.sin(2 * Math.PI * 0.4 * t)) / 20) * Math.min(1, t / 0.02, (seconds - t) / 0.02);
+        d[i] = v;
+        sum += v * v;
+      }
+      const g = Math.pow(10, dbfs / 20) / Math.sqrt(sum / n);
+      for (let i = 0; i < n; i++) d[i] *= g;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.start(from);
+      return src;
+    }
+    const render = async (gateOn) => {
+      const ctx = await offline(SEC, 1, true);
+      const chain = L.createVoxForgeChain(ctx, true);
+      chain.apply({ ...L.presetParams('studio'), rvOn: false, rdOn: false, gtOn: gateOn });
+      noise(ctx, -50, SEC).connect(chain.input); // the room
+      voice(ctx, -20, 1.5, 1).connect(chain.input); // a phrase…
+      click(ctx, 3.2, -20, 25, 6, 0).connect(chain.input); // …a key press…
+      click(ctx, 3.7, -20, 40, 12, 80).connect(chain.input); // …a thump on the desk…
+      click(ctx, 4.2, -16, 15, 4, 3000).connect(chain.input); // …a mouse click…
+      shapedNoise(ctx, -25, 0.1, 5.0, 5000, 10000, 0.01).connect(chain.input); // …an "s" starting the next word…
+      voice(ctx, -20, 1.5, 5.1).connect(chain.input); // …the word
+      held(ctx, 300, -20, 3, 7.5).connect(chain.input); // …a note held straight for three seconds
+      chain.output.connect(ctx.destination);
+      return (await ctx.startRendering()).getChannelData(0);
+    };
+    const on = await render(true);
+    const off = await render(false);
+    const at = (d) => ({
+      phrase: +rmsDb(d, 1.2, 2.4).toFixed(1),
+      key: +rmsDb(d, 3.2, 3.23).toFixed(1),
+      thump: +rmsDb(d, 3.7, 3.74).toFixed(1),
+      mouse: +rmsDb(d, 4.2, 4.215).toFixed(1),
+      sibilant: +rmsDb(d, 5.01, 5.1).toFixed(1),
+      word: +rmsDb(d, 5.3, 6.4).toFixed(1),
+      heldFirst: +rmsDb(d, 7.6, 8.5).toFixed(1),
+      heldLast: +rmsDb(d, 9.5, 10.4).toFixed(1),
+      heldRipple: +ripple(d, 7.7, 10.4).toFixed(1),
+    });
+    out.desk = { on: at(on), off: at(off) };
+    // A quiet line on a loud hiss: −31 dBFS sung over a −38 hiss — about 5 dB over the floor the gate tracks (under its 8 dB
+    // offset): a clear period is a voice there since 16 Dec. Against the same line over a clean room.
+    const quiet = async (hissDb) => {
+      const ctx = await offline(8, 1, true);
+      const chain = L.createVoxForgeChain(ctx, true);
+      chain.apply({ ...L.presetParams('studio'), rvOn: false, rdOn: false });
+      noise(ctx, hissDb, 8).connect(chain.input);
+      voice(ctx, -31, 2.5, 1.5).connect(chain.input);
+      voice(ctx, -31, 2.5, 5).connect(chain.input);
+      chain.output.connect(ctx.destination);
+      const d = (await ctx.startRendering()).getChannelData(0);
+      return { first: +rmsDb(d, 1.8, 3.8).toFixed(1), second: +rmsDb(d, 5.3, 7.3).toFixed(1), gate: chain.gate };
+    };
+    out.quietLine = { noisy: await quiet(-38), clean: await quiet(-60) };
   }
 
   // 0a. The howl suppressor: a pure tone that grows into a squeal (feedback) is notched within a fraction of a second; the
@@ -860,7 +953,7 @@ console.log(JSON.stringify(results, null, 1));
   check(st0.off.burst - st0.on.burst >= 16, `a clean start: a bright hiss burst before any voice (${st0.off.burst} dBFS with the gate off) leaves at ${st0.on.burst} dBFS (${(st0.off.burst - st0.on.burst).toFixed(1)} dB down — the gate closed until a voice)`);
   check(st0.on.before <= st0.off.before - 15, `a clean start: the line's own hiss before the first phrase ${st0.off.before} → ${st0.on.before} dBFS`);
   check(Math.abs(st0.on.voice - st0.off.voice) < 0.5, `a clean start: the first phrase through whole (${st0.on.voice} vs ${st0.off.voice} dBFS)`);
-  check(Math.abs(st0.on.onset - st0.off.onset) < 3, `a clean start: the first phrase's first 30 ms through at once (${st0.on.onset} vs ${st0.off.onset} dBFS)`);
+  check(Math.abs(st0.on.onset - st0.off.onset) < 3, `a clean start: the first phrase's first 50 ms through (${st0.on.onset} vs ${st0.off.onset} dBFS; 16 Dec: a vowel from silence opens the gate on its first clear period, 15–20 ms in — a jump in level alone no longer opens it between phrases, since a key press or a thump is that too)`);
   check(st0.off.later - st0.on.later >= 12, `a clean start: a hiss burst after the voice, 16 dB under it, is the room (${st0.off.later} → ${st0.on.later} dBFS)`);
   const nb = results.narrowband;
   check(nb.plain.hi - nb.fitted.hi >= 20, `a narrowband microphone: fitted to it the chain leaves ${nb.fitted.hi} dBFS above 8.5 kHz where the plain chain leaves ${nb.plain.hi} (the codec's grit and the exciter's sparkle on it gone)`);
@@ -955,6 +1048,15 @@ check(results.mix_0.peakDb <= -1.2, `mix at 0/0: peak ${results.mix_0.peakDb} dB
   check(nm.hissUnderVoiceDb <= nm.hissUnderVoiceUngatedDb - 8, `…the hiss under the voice taken out: the output's 8–16 kHz while the phrase is sung ${(nm.hissUnderVoiceUngatedDb - nm.hissUnderVoiceDb).toFixed(1)} dB under what the chain passed with the gate and the suppressor off (the clean voice's own ${(nm.hissUnderVoiceUngatedDb - nm.hissUnderVoiceCleanDb).toFixed(1)} under it; 8 dB wanted — the suppressor's floor is 15)`);
   check(nm.gate.heardVoice && nm.gate.noiseDb >= -42 && nm.gate.noiseDb <= -30, `…the gate's own account: a voice heard (${nm.gate.heardVoice}), the microphone's noise learnt at ${nm.gate.noiseDb} dBFS (−36 in), the room ${nm.gate.floorDb}, steady tones found ${nm.gate.steadyTones}`);
   check(nm.bus.beforeDb <= nm.bus.sungDb - 25 && nm.bus.gapDb <= nm.bus.sungDb - 25 && nm.bus.afterDb <= nm.bus.sungDb - 25, `…and through the mix bus (the vocal rider, the voice's own limiter): the voice bus carries ${nm.bus.beforeDb} dBFS before the first phrase, ${nm.bus.gapDb} in the break, ${nm.bus.afterDb} after the last — against ${nm.bus.sungDb} while sung (25 dB under wanted; the 15 Dec recording's breaks sat at −11, three dB under its singing)`);
+  // 0e. The desk (16 Dec): the noises between phrases turned down, the phrases and a held note untouched, a quiet line a voice.
+  const dk = results.desk;
+  console.log('the desk:', JSON.stringify(dk), 'a quiet line:', JSON.stringify(results.quietLine));
+  check(dk.off.key - dk.on.key >= 20 && dk.off.thump - dk.on.thump >= 20 && dk.off.mouse - dk.on.mouse >= 20, `the desk — a key press, a thump and a mouse click between the phrases leave the chain ${(dk.off.key - dk.on.key).toFixed(0)}, ${(dk.off.thump - dk.on.thump).toFixed(0)} and ${(dk.off.mouse - dk.on.mouse).toFixed(0)} dB under what the chain made of them with the gate off (${dk.off.key}, ${dk.off.thump}, ${dk.off.mouse} dBFS — the owner's recording of 16 Dec had every key press as a bang; 20 wanted)`);
+  check(Math.abs(dk.on.phrase - dk.off.phrase) < 0.5 && Math.abs(dk.on.word - dk.off.word) < 0.5, `…the phrases around them untouched (${dk.on.phrase} vs ${dk.off.phrase}, ${dk.on.word} vs ${dk.off.word} dBFS)`);
+  check(Math.abs(dk.on.sibilant - dk.off.sibilant) < 4, `…the "s" that starts the word comes through (${dk.on.sibilant} vs ${dk.off.sibilant} dBFS; its first 32 ms at the room's gain — a click is over by then, an "s" is not)`);
+  check(Math.abs(dk.on.heldFirst - dk.off.heldFirst) < 0.5 && Math.abs(dk.on.heldLast - dk.off.heldLast) < 0.5 && dk.on.heldRipple < dk.off.heldRipple + 1, `…a note held straight for three seconds is never taken for a machine's tone: ${dk.on.heldFirst} / ${dk.on.heldLast} dBFS in its first and last second (${dk.off.heldFirst} / ${dk.off.heldLast} with the gate off), a ripple of ${dk.on.heldRipple} dB (${dk.off.heldRipple})`);
+  const ql = results.quietLine;
+  check(Math.abs(ql.noisy.first - ql.clean.first) <= 3 && Math.abs(ql.noisy.second - ql.clean.second) <= 3 && ql.noisy.gate.heardVoice, `a quiet line (−31 dBFS) over a −38 hiss is a voice: ${ql.noisy.first} / ${ql.noisy.second} dBFS at the chain's output against ${ql.clean.first} / ${ql.clean.second} over a clean room (within 3 dB; the room the gate tracks ${ql.noisy.gate.floorDb}, the noise it learnt ${ql.noisy.gate.noiseDb})`);
 
   // 7. PERFORMER MODE: the same voice through the monitor's rider lands half as loud as PUBLISH MODE's.
   const e = results.ears;

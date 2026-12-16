@@ -117,6 +117,13 @@ export const IcHeadphones = (p: P) => (
     <rect x="17" y="13" width="4" height="7" rx="1.5" />
   </svg>
 );
+export const IcSpeaker = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M11 5 6 9H3v6h3l5 4z" />
+    <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+    <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+  </svg>
+);
 export const IcDrive = (p: P) => (
   <svg {...base(p)}>
     <path d="m8.5 4 7 0 6 10.5-3.5 6h-12L2.5 14.5z" />

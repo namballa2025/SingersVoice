@@ -1,6 +1,6 @@
 # Defaults and preferences
 
-Updated 15 Dec 2026. Read before changing any default. A default is what a new singer gets; a singer's own
+Updated 16 Dec 2026. Read before changing any default. A default is what a new singer gets; a singer's own
 setting replaces it and is kept (device localStorage + the Config folder in Drive), except where a dated
 migration below says otherwise.
 
@@ -16,15 +16,16 @@ migration below says otherwise.
 | Setting | Default | Where |
 |---|---|---|
 | Preset | Studio | `AUDIO_SETTINGS_DEFAULTS.activePresetId` |
-| Hear myself (monitor) | off (headphones only; speakers feed back) | `audioSettings.monitor` |
+| Listening on (16 Dec) | auto — the browser's guess from the default output device's name; speakers when no headphones are named (the safe side). Speakers: echo cancellation on, Hear myself off. Headphones: echo cancellation off, Hear myself the singer's. The stage's chip flips it; kept. | `appSettings.output` ('auto' / 'speakers' / 'headphones'; `lib/listening.ts`) |
+| Hear myself (monitor) | off (headphones only; speakers feed back — 16 Dec: forced off on speakers whatever the switch says) | `audioSettings.monitor` (effective: `monitorOn`) |
 | Your voice in your ears (PERFORMER MODE) | 0 dB = about half as loud as the published voice (−15 K-weighted; its own number, untouched on 24 Nov) | `audioSettings.monitorDb` |
-| Backing level in your ears | 85 % of the performer track level (−16 LUFS — held there when the published track rose to −14 on 24 Nov and to −12.8 on 10 Dec: `EARS_TRACK_TRIM_DB`) | `audioSettings.backingGain` (never touches the recording) |
-| Track / Vocal volume (PUBLISH MODE) | 0 / 0 dB (reset once for everyone on 23 Nov, `mixV4`) | `appSettings.trackDb / vocalDb` |
+| The track you hear ("Track in your ears" / "Track from the speakers") | 85 % of the performer track level (−1.4 dB; −14.4 LUFS at 0 dB since 15 Dec evening) — 16 Dec: a 1.5 dB stepper, −24…+6 dB (`EARS_TRACK_GAIN_MIN/MAX`), first on the stage's Sound sheet; the ears' own limiter at −1 dBFS behind it | `audioSettings.backingGain` (a plain gain; never touches the recording) |
+| Track / Vocal balance (PUBLISH MODE) | 0 / 0 dB (reset once for everyone on 23 Nov, `mixV4`; **and on 16 Dec, `mixV5`** — set on the stage to hear the music, it had buried the voice in every recording); ±12 dB (was ±30); on the review and in Settings, not on the stage's sheet; labelled "in the recording" / "for the audience" / "in the broadcast" | `appSettings.trackDb / vocalDb` |
 | Tempo / key shift | 1.00× / 0 st (a join sings the show as it was sung) | `audioSettings` |
 | Voice gate | on, amount 0.75 (= 27 dB of range before the compressors; 24 Nov evening: a voice-evidence gate — the room AND the breaths turned down whenever no voice is heard; `audio-modes.md`) | `params.gtOn / gtAmt` |
 | Howl suppressor | always on (no control: a feedback squeal is never wanted); the lab can switch it off (`chain.setHowl`) | `voxforge.ts` 'sv-howl' |
-| Echo cancellation ("I'm on speakers") | off | `appSettings.echoCancellation` |
-| Count-in | on — 10 Dec: three clicks in the ears 1.2 s apart (`COUNT_ALONG`, `COUNT_IN_LEAD_S` 3.6 s), the singer counting with them measures the earphones' round trip for the recording (`audio-modes.md`); off: 0.6 s of lead and no clicks. The remembered figure: localStorage `sv.audio.rtt` `{ ms, input, how: 'count-in' \| 'sync-check' \| 'take', at }` | `appSettings.countIn` |
+| Echo cancellation | follows the listening (above): on on speakers, off on headphones, on during talk-back (the old "I'm on speakers" tick became `output: 'speakers'` once) | `engine.setSpeakers` / `setTalkback` |
+| Count-in | on — 10 Dec: three clicks in the ears 1.2 s apart (16 Dec: −18 dBFS, 1 kHz — at −12 they came out of a room's speakers as bangs) (`COUNT_ALONG`, `COUNT_IN_LEAD_S` 3.6 s), the singer counting with them measures the earphones' round trip for the recording (`audio-modes.md`); off: 0.6 s of lead and no clicks. The remembered figure: localStorage `sv.audio.rtt` `{ ms, input, how: 'count-in' \| 'sync-check' \| 'take', at }` | `appSettings.countIn` |
 | Instrument input | off (not on iOS: one capture per page) | `appSettings.instrumentOn` |
 
 The publish mix targets (`PUBLISH_MIX`, 24 Nov; the track 10 Dec): track **−12.8 LUFS** (its own ceiling −4 dBFS; the

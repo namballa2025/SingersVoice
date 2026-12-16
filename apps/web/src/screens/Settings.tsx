@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { BackgroundPicker, pickBackground } from '../components/BackgroundPicker.tsx';
 import { FxPanel } from '../components/FxPanel.tsx';
 import { PermissionLine } from '../components/PermissionLine.tsx';
-import { EarsLevel, MixBalance } from '../components/MixBalance.tsx';
+import { EarsLevel, EarsTrack, ListeningChoice, MixBalance } from '../components/MixBalance.tsx';
 import { SoundSettingsPanel, VoicePreview } from '../components/SoundPreview.tsx';
 import { IcDrive } from '../components/icons.tsx';
 import { dbLabel, INSTRUMENT_LEVELS } from '../components/MicStatus.tsx';
@@ -19,6 +19,7 @@ import { DriveScopeMissingError, googleConfigured, loadGis } from '../lib/google
 import { idb, STORES } from '../lib/idb.ts';
 import { asset, go, href } from '../lib/nav.ts';
 import { bytes, isStandalone, platformName } from '../lib/platform.ts';
+import { onSpeakers, watchOutputs } from '../lib/listening.ts';
 import { errorText, toast } from '../lib/toast.ts';
 import { account, canPublish, entitlement, isDrive, isSuperAdmin, ownsClub, profile, provider, role, setAccount, signInWithGoogle, signOut, withProvider } from '../state/session.ts';
 import { api, checkControl, controlStatus, controlUrl, controlVersion, refreshAccount, setControlUrl } from '../lib/api.ts';
@@ -68,6 +69,7 @@ export function Settings() {
   const [cams, setCams] = useState<MediaDeviceInfo[]>([]);
   const [version, setVersion] = useState<Version | null>(null);
 
+  useEffect(() => watchOutputs(), []); // the browser's guess at speakers or headphones, kept fresh while here (lib/listening.ts)
   useEffect(() => {
     void withProvider(async (pr) => {
       await pr.ready();
@@ -252,7 +254,9 @@ export function Settings() {
               ))}
             </select>
           </Field>
-          <Switch checked={app.echoCancellation} onChange={(v) => updateApp({ echoCancellation: v })} label="Echo cancellation" hint="Off = cleanest vocal (use headphones). On = speakers without headphones, lower quality." />
+          <Field label="Listening on" hint="Speakers: the music comes out of the room and into the microphone — echo cancellation takes it back out of your recording, and Hear myself stays off (it would feed back). Headphones: no echo cancellation, the cleanest voice, Hear myself yours to switch. The browser guesses from the output device's name; your choice here overrides it.">
+            <ListeningChoice />
+          </Field>
           <Switch checked={app.instrumentOn} onChange={(v) => updateApp({ instrumentOn: v })} label="Instrument" hint="A second input — a guitar, keys, a violin on a USB audio interface — mixed into your sound on stage, in the recording and on the stream. Not on iPhone or iPad (one capture per page)." />
           {app.instrumentOn && (
             <Field label="Instrument input (USB interface)" hint="Plug the interface in first; it is listed with the microphones.">
@@ -277,7 +281,7 @@ export function Settings() {
               </select>
             </Field>
           )}
-          <Switch checked={audio.monitor} onChange={(v) => updateAudio({ monitor: v })} label="Hear myself while singing" hint="Headphones only." />
+          <Switch checked={audio.monitor} onChange={(v) => updateAudio({ monitor: v })} label="Hear myself while singing" hint={onSpeakers.value ? 'Off while you listen on speakers (it would feed back); the switch is kept for headphones.' : 'Headphones only.'} />
           <Field label="Your voice in your ears (performer mode)" hint="Only what you hear of yourself while singing, with Hear myself on — about half as loud as in the recording to start, so you sing to your own voice at a natural level. The recording, the film and the audience (publish mode) are set apart, below.">
             <EarsLevel />
           </Field>
@@ -296,10 +300,10 @@ export function Settings() {
               )}
             </div>
           </Field>
-          <Field label={`Backing level in your ears ${Math.round(audio.backingGain * 100)}%`} hint="Only what you hear while singing. The show, the recording and the audience get the track at its own balance (Track / Vocal volume, below).">
-            <input type="range" min={0} max={1} step={0.01} value={audio.backingGain} onInput={(e) => updateAudio({ backingGain: Number((e.currentTarget as HTMLInputElement).value) })} />
+          <Field label="The track you hear (performer mode)" hint="Only what you hear while singing, in 1.5 dB steps (0 dB is the performer track level). The recording, the film and the audience get the track at the mix's own level, with the balance below on top.">
+            <EarsTrack />
           </Field>
-          <Field label="Track / Vocal volume in the recording, the mix and the broadcast (publish mode)" hint="The balance everyone else gets — the saved performance, the audience, the stream. At 0 / 0 the mix already has your voice well in front of the music (the music steps back under it while you sing); the limiter behind the controls keeps the whole clear of distortion whatever they are set to. The same controls sit on every stage's Sound sheet.">
+          <Field label="Track / Vocal balance in the recording, the mix and the broadcast (publish mode)" hint="The balance everyone else gets — the saved performance, the audience, the stream — on top of a mix that already has your voice well in front of the music (the music steps back under it while you sing). ±12 dB; the limiter behind the controls keeps the whole clear of distortion. Not what you hear while singing: that is the track above. On a Studio review the same controls sit beside the playback, where you hear what they do.">
             <MixBalance />
           </Field>
         </section>

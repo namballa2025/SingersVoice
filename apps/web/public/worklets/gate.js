@@ -28,6 +28,23 @@
 // milliseconds. An expander, not a cut: at the default range (18 dB) a breath is softened out of the way, not
 // chopped, and a sung phrase that this stage somehow doubts is softened at worst.
 //
+// 16 Dec (the owner's recording of that night — a desk microphone on speakers, key presses and mouse clicks as bangs
+// in the gaps, quiet lines cut): the 'loud', 'bright' and 'transient' rules count only WITHIN A PHRASE — within
+// `PHRASE_S` of a voiced hop — because a click, a thump, a key press between phrases is never a voice and nothing that
+// follows it says otherwise; a phrase's own consonants (an "s", a "t", a "k" between vowels) are still let through at
+// once, and a phrase's first plosive is softened for the few milliseconds until its vowel opens the gate on one clear
+// hop. The floor rises only OUTSIDE a phrase (16 Dec; from 15 Dec it stood still while a hop was voiced): music from the
+// room's speakers, periodic for most of its length, no longer lifts the floor to itself in its unvoiced moments and
+// then shuts the gate on the singer. A clear period (`CLARITY_CLEAR`) stands as a voice `VOICED_OVER_ROOM_DB` over
+// the floor, not the full `offset`: a quiet line on a loud microphone's hiss is a voice. The suppressor learns the noise
+// only from hops with no period at all, outside a phrase, within `NS_LEARN_OVER_FLOOR_DB` of the floor — never a
+// voice the gate happened to doubt. A steady tone has to sit `STEADY_UNDER_SING_DB` under the singer's own level: a
+// held straight note is a singer, a machine's whine is far under them — the period is measured to a fraction of a
+// sample for it (a parabola over the NSDF peak), since a whole-sample period hides the drift of a held note at a
+// higher pitch; and a tone found once is known: back at its level and period it is steady at once. Should a sung note
+// ever be taken for a tone, the gate is shut only while that note holds its level within STEADY_FREE_DB — the next
+// syllable frees it and the floor goes back to what it was (a tone that the level leaves UPWARD was not the room).
+//
 // Until a voice has been heard (10 Dec) only the voiced rule and a dark transient open the gate, and it starts closed:
 // the "loud" and "bright" rules measure against the voice's own level, and before any voice they measured
 // against a guess — the owner's recording of 9 Dec opened with half a second of the microphone's hiss (a
@@ -88,17 +105,29 @@ const LIVELY_PERIOD = 0.01; // …or when the window's periods have moved this m
 const LIVELY_LEVEL_DB = 1.5; // …or its levels this much: a voice already singing when the stage starts is alive; a whine is not
 const TAIL_S = 0.3; // a note is followed down toward the room for this long after its last voiced hop…
 const TAIL_OVER_ROOM_DB = 2; // …needing only this over the floor (not `offset`): a phrase's quiet end, a held note's fade
-const STEADY_PERIOD = 0.004; // a period within this (fraction) of itself over the window…
-const STEADY_LEVEL_DB = 0.5; // …and a level within this (dB)…
+const STEADY_PERIOD = 0.0015; // a period within this (fraction: 2.6 cents) of itself over the window (16 Dec: 0.15 %, was 0.4 % — measured to a fraction of a sample now; a singer's steadiest note drifts more)…
+const STEADY_LEVEL_DB = 2; // …and a level within this (dB; 16 Dec: 2, was 0.5 — a hiss under the tone jitters its level by half a decibel)…
 const STEADY_S = 1.5; // …for this long: a machine's tone
 const STEADY_FREE_DB = 2; // the steady tone is let go of when the level leaves it by this (a voice over it)
-const STEADY_PURITY = 0.8; // …and its spectrum is this pure: three adjacent bins of the suppressor's frame carry this much of its energy (a voice's harmonics spread over dozens)
+const STEADY_DIP = 0.9; // …and (16 Dec) it is a TONE: the NSDF half a period in is this deep below zero (a sine's is −1: its fundamental holds all but a twentieth of the energy; a sung note's even harmonics lift it — the 128-bin purity reads high for any low voice, so the dip decides)
+const STEADY_KNOWN_DB = 2; // a tone found once is known: back at its level (within this) and period, it is steady at once, no second wait
+const STEADY_KNOWN_PERIOD = 0.01;
+// 16 Dec: a phrase, a clear period near the room, and what the suppressor may learn from.
+const PHRASE_S = 0.6; // the loud, bright and transient rules count only this long after a voiced hop: within a phrase, never between phrases
+const CLARITY_CLEAR = 0.75; // a period this clear is a voice VOICED_OVER_ROOM_DB over the floor; a fainter one needs the full `offset`
+const VOICED_OVER_ROOM_DB = 4;
+const NS_LEARN_CLARITY = 0.35; // the noise is learnt only from hops whose period finder saw nothing like a period (a hiss reads under 0.25; music in the room, a voice, far over)…
+const NS_LEARN_RUN = 10; // …and only once that has held for this many hops on end (53 ms): music changing chord reads low for a hop or two while the window straddles both, and is no noise…
+const NS_LEARN_CLOSED_S = 2; // …or, whatever its period, once the gate has been shut this long on end (and from the start until a first voice is heard): a whine the gate rejected (no onset, steady) is periodic and IS the noise; music or a doubted voice between phrases is learnt only through a long break
+const SUSTAIN_HOPS = 6; // outside a phrase a loud or bright sound counts once it has lasted this many hops (32 ms) within SUSTAIN_DB of its loudest: a word's "s", never a click's ring
+const SUSTAIN_DB = 6;
+const DEEP_DB = 12; // outside a phrase the shut gate goes this much deeper than its range: the stages behind (the parallel compressor's makeup, the rider's lift) bring a softened click halfway back; a breath right after a phrase still gets the range alone
 const FRAME = 128; // the suppressor's frame (its delay: 2.7 ms at 48 kHz)…
 const FHOP = 64; // …and hop
 const NS_FLOOR_DB = -15; // the deepest the suppressor goes in any bin
 const DD = 0.98; // the decision-directed smoothing of the a-priori SNR
 const NS_LEARN_S = 1; // the noise model's time constant (the same up and down: a one-sided follower would read the noise low)
-const NS_LEARN_OVER_FLOOR_DB = 10; // learnt only while the input is within this of its floor (a breath stands over it)
+const NS_LEARN_OVER_FLOOR_DB = 6; // learnt only while the input is within this of its floor (a breath stands over it; 16 Dec: 6, was 10 — a quiet line is never learnt)
 const FLOOR_WARM_S = 0.2; // the stage's first fifth of a second (and a reset's): nothing opens the gate meanwhile, and — unless a clear voice was in it — the quietest moment of it is the floor to start from
 const FLOOR_SETTLE_S = 2; // the floor then climbs fast (FLOOR_SETTLE_DB_PER_S) for this long: a loud room is the room within half a second
 const FLOOR_SETTLE_DB_PER_S = 60;
@@ -138,7 +167,7 @@ class SvGateProcessor extends AudioWorkletProcessor {
     this.decCount = 0;
     this.hopCount = 0;
     this.lin = new Float32Array(WIN);
-    this.minLag = Math.max(2, Math.round(sampleRate / DECIM / 1000)); // 1 kHz
+    this.minLag = Math.max(3, Math.round(sampleRate / DECIM / 1000)); // 1 kHz (the table starts one lag under it, so a peak right at it is found)
     this.maxLag = Math.min(WIN - 2, Math.round(sampleRate / DECIM / 75)); // 75 Hz
     this.nsdf = new Float32Array(this.maxLag + 2);
     // The hop's own measures.
@@ -179,9 +208,19 @@ class SvGateProcessor extends AudioWorkletProcessor {
     this.steady = false;
     this.steadyDb = -120;
     this.steadyPeriod = 0;
+    this.floorBeforeSteady = -60; // the floor before a steady tone raised it
     this.steadyTones = 0; // how many steady tones have been found and made the room (the report)
     this.purity = 0; // the last frame's share of energy in its three loudest adjacent bins
+    this.halfDip = 0; // how far below zero the NSDF is half a period in (a sine: 1; a voice: near 0 or less)
     this.hopLevelDb = -120;
+    this.inPhrase = false; // within PHRASE_S of a voiced hop (16 Dec)
+    this.loudRun = 0; // consecutive loud hops within SUSTAIN_DB of the run's loudest (16 Dec)
+    this.loudRunMax = -120;
+    this.brightRun = 0; // …and bright ones
+    this.brightRunMax = -120;
+    this.hopClarity = 0; // the last hop's clarity, for the suppressor's learning
+    this.quietRun = 0; // hops on end with no period at all (the suppressor learns only in a long enough run)
+    this.closedSince = 0; // the clock when the gate last shut (the suppressor learns anything after a long enough shut)
     // 15 Dec: the noise suppressor — a 256-frame STFT at hop 128 (the stage's delay), root-Hann in and out.
     this.inRing = new Float32Array(FRAME); // the last FRAME input samples
     this.inPos = 0;
@@ -236,6 +275,7 @@ class SvGateProcessor extends AudioWorkletProcessor {
         this.prevClean.fill(0);
         this.steady = false;
         this.steadyHops = 0;
+        this.steadyTones = 0;
         this.levelRing.fill(-120);
         this.ringFilled = 0;
         this.startedClock = this.clock;
@@ -243,6 +283,13 @@ class SvGateProcessor extends AudioWorkletProcessor {
         this.floorDb = -60;
         this.warmMin = Infinity;
         this.warmVoiced = false;
+        this.inPhrase = false;
+        this.hopClarity = 0;
+        this.quietRun = 0;
+        this.closedSince = this.clock;
+        this.lastVoicedClock = -1e9;
+        this.loudRun = 0;
+        this.brightRun = 0;
       }
     };
   }
@@ -263,7 +310,7 @@ class SvGateProcessor extends AudioWorkletProcessor {
     const nsdf = this.nsdf;
     const minLag = this.minLag;
     const maxLag = this.maxLag;
-    for (let tau = minLag; tau <= maxLag; tau++) {
+    for (let tau = minLag - 1; tau <= maxLag; tau++) {
       let acf = 0;
       let m = 0;
       for (let i = 0; i + tau < n; i++) {
@@ -280,8 +327,29 @@ class SvGateProcessor extends AudioWorkletProcessor {
     this.clarity = globalMax;
     if (globalMax < CLARITY) return 0;
     const threshold = 0.8 * globalMax;
-    for (let tau = minLag + 1; tau < maxLag; tau++) {
-      if (nsdf[tau] > nsdf[tau - 1] && nsdf[tau] >= nsdf[tau + 1] && nsdf[tau] >= threshold) return nsdf[tau] >= CLARITY ? tau : 0;
+    for (let tau = minLag; tau < maxLag; tau++) {
+      if (nsdf[tau] > nsdf[tau - 1] && nsdf[tau] >= nsdf[tau + 1] && nsdf[tau] >= threshold) {
+        if (nsdf[tau] < CLARITY) return 0;
+        // The peak to a fraction of a sample (a parabola through its three points): a held note's drift shows.
+        const a = nsdf[tau - 1];
+        const b = nsdf[tau];
+        const c = nsdf[tau + 1];
+        const d = a - 2 * b + c;
+        const period = d < 0 ? tau + (0.5 * (a - c)) / d : tau;
+        // The NSDF half a period in (16 Dec): a sine's is −1, a voice's harmonics hold it up. Computed here — half a
+        // period of a high tone is under minLag, where the table does not reach.
+        const half = Math.max(1, Math.round(period / 2));
+        let acf = 0;
+        let m = 0;
+        for (let i = 0; i + half < n; i++) {
+          const u = lin[i];
+          const v = lin[i + half];
+          acf += u * v;
+          m += u * u + v * v;
+        }
+        this.halfDip = m > 0 ? (-2 * acf) / m : 0;
+        return period;
+      }
     }
     return 0;
   }
@@ -295,12 +363,19 @@ class SvGateProcessor extends AudioWorkletProcessor {
     // is followed down to TAIL_OVER_ROOM_DB over the floor: its quiet end, its fade, stay a voice.
     const overRoom = hopDb >= this.floorDb + parameters.offset[0];
     const tail = this.clock - this.lastVoicedClock < TAIL_S * sampleRate;
-    const overRoomForPeriod = overRoom || (tail && hopDb >= this.floorDb + TAIL_OVER_ROOM_DB);
+    const inPhrase = this.clock - this.lastVoicedClock < PHRASE_S * sampleRate;
+    const tailOver = tail && hopDb >= this.floorDb + TAIL_OVER_ROOM_DB; // a note going: followed down to just over the room
+    const nearRoom = hopDb >= this.floorDb + VOICED_OVER_ROOM_DB; // a clear period stands this far over the room (16 Dec)
     // Voiced: a period found now and in the hop before, the two agreeing — a voice keeps its period; noise's chance peaks do not.
     // (over the room as well: a fan's blade tone, a fridge, music playing in the room are periodic too — but they ARE
     // the room, at its floor; a voice stands over it)
+    // (16 Dec: the period is looked for on every hop that carries anything — the suppressor's learning asks every hop's
+    // clarity, so that music in the room, periodic in its quiet moments too, is never learnt as the noise)
     this.clarity = 0;
-    const period = hopDb > -70 && overRoomForPeriod ? this._period() : 0;
+    const found = hopDb > -70 ? this._period() : 0;
+    this.hopClarity = this.clarity;
+    this.quietRun = this.clarity < NS_LEARN_CLARITY ? this.quietRun + 1 : 0;
+    const period = found > 0 && (overRoom || tailOver || (nearRoom && this.clarity >= CLARITY_CLEAR)) ? found : 0;
     if (this.clock < this.warmEnd && period > 0 && this.clarity >= CLARITY_FIRST) this.warmVoiced = true;
     // The window of recent hops: the quietest of them (the onset rule) and how steady they have been (the tone rule).
     const ring = this.levelRing;
@@ -333,22 +408,30 @@ class SvGateProcessor extends AudioWorkletProcessor {
     // the move, as a voice's always are — one already singing when the stage starts has no onset to show).
     const lively = filled >= RING_HOPS && ((nP >= RING_HOPS / 2 && maxP - minP > LIVELY_PERIOD * minP) || maxDb - minDb > LIVELY_LEVEL_DB);
     const onset = this.heardVoice || (filled >= 4 && hopDb - minDb >= ONSET_DB) || lively;
-    let voiced = this.clock >= this.warmEnd && period > 0 && onset && ((this.lastPeriod > 0 && Math.abs(period - this.lastPeriod) <= LAG_AGREE * period) || (!this.heardVoice && this.clarity >= CLARITY_FIRST));
+    // 16 Dec: one hop of a very clear period also opens a CLOSED gate (a phrase's first vowel, 5 ms sooner — its plosive
+    // before it is only softened, never a bang; see the transient rule).
+    let voiced = this.clock >= this.warmEnd && period > 0 && onset && ((this.lastPeriod > 0 && Math.abs(period - this.lastPeriod) <= LAG_AGREE * period) || ((!this.heardVoice || !this.open) && this.clarity >= CLARITY_FIRST));
     this.lastPeriod = period;
     // A steady tone: the window's periods within STEADY_PERIOD of each other and its levels within STEADY_LEVEL_DB, all
     // of them voiced, for STEADY_S on end — a machine, not a singer. It closes the gate and becomes the room.
+    const tonal = this.halfDip >= STEADY_DIP;
+    const known = this.steadyTones > 0 && period > 0 && tonal && Math.abs(hopDb - this.steadyDb) <= STEADY_KNOWN_DB && Math.abs(period - this.steadyPeriod) <= STEADY_KNOWN_PERIOD * this.steadyPeriod;
     if (this.steady) {
       // Let go of it when the level leaves the tone (a voice over it) or the period does.
       if (Math.abs(hopDb - this.steadyDb) > STEADY_FREE_DB || period === 0 || Math.abs(period - this.steadyPeriod) > 0.02 * this.steadyPeriod) {
         this.steady = false;
         this.steadyHops = 0;
+        // Left upward (a voice over the tone — or a sung note that was no tone): the floor it raised goes back to the room before it.
+        if (hopDb > this.steadyDb && this.floorDb > this.floorBeforeSteady) this.floorDb = this.floorBeforeSteady;
       } else voiced = false;
-    } else if (voiced && filled >= RING_HOPS && nP >= RING_HOPS - 2 && maxP - minP <= STEADY_PERIOD * minP && maxDb - minDb <= STEADY_LEVEL_DB && this.purity >= STEADY_PURITY) {
-      if (++this.steadyHops >= this.steadyNeeded) {
+    } else if (voiced && (known || (tonal && filled >= RING_HOPS && nP >= RING_HOPS - 2 && maxP - minP <= STEADY_PERIOD * minP && maxDb - minDb <= STEADY_LEVEL_DB))) {
+      if (known || ++this.steadyHops >= this.steadyNeeded) {
         this.steady = true;
-        this.steadyTones++;
+        this.steadyHops = 0;
+        if (!known) this.steadyTones++;
         this.steadyDb = hopDb;
         this.steadyPeriod = period;
+        this.floorBeforeSteady = this.floorDb;
         if (hopDb > this.floorDb) this.floorDb = hopDb; // the tone is the room now
         voiced = false;
       }
@@ -361,13 +444,36 @@ class SvGateProcessor extends AudioWorkletProcessor {
       this.lastVoicedClock = this.clock;
     }
     // Loud and bright measure against the voice's own level: before a voice has been heard there is none to measure against.
-    const loud = this.heardVoice && overRoom && hopDb >= this.singRef - parameters.loudUnder[0];
-    const bright = this.heardVoice && overRoom && hfRatio >= HF_RATIO && hopDb >= this.singRef - BRIGHT_UNDER_DB;
-    // A transient opens the gate at once (the first syllable) — before any voice has been heard only a dark one: a bright
-    // burst then is a noise (a Bluetooth line opening with a hiss, a brush on the microphone), not a word.
-    const transient = overRoom && hopDb - this.prevHopDb >= parameters.transientDb[0] && hopDb > -50 && (this.heardVoice || hfRatio < HF_RATIO);
+    // …and (16 Dec) only within a phrase: a voiced hop within PHRASE_S — this one counts, so a phrase's first vowel makes the
+    // consonants right after it evidence; a click, a thump, a key press between phrases is turned down like the room.
+    // Outside a phrase a loud or a bright sound still counts once it has LASTED (SUSTAIN_HOPS within SUSTAIN_DB of its
+    // loudest): a word's "s" or "sh" before its vowel, a shout — a key's ring, a mouse click, a thump are over in a hop or
+    // two and never reach it; what they cost such a word is its first 32 ms at the room's gain.
+    const phrase = voiced || inPhrase;
+    const loudNow = this.heardVoice && overRoom && hopDb >= this.singRef - parameters.loudUnder[0];
+    const brightNow = this.heardVoice && overRoom && hfRatio >= HF_RATIO && hopDb >= this.singRef - BRIGHT_UNDER_DB;
+    if (loudNow && hopDb >= this.loudRunMax - SUSTAIN_DB) {
+      this.loudRun++;
+      if (hopDb > this.loudRunMax) this.loudRunMax = hopDb;
+    } else {
+      this.loudRun = loudNow ? 1 : 0;
+      this.loudRunMax = loudNow ? hopDb : -120;
+    }
+    if (brightNow && hopDb >= this.brightRunMax - SUSTAIN_DB) {
+      this.brightRun++;
+      if (hopDb > this.brightRunMax) this.brightRunMax = hopDb;
+    } else {
+      this.brightRun = brightNow ? 1 : 0;
+      this.brightRunMax = brightNow ? hopDb : -120;
+    }
+    const loud = loudNow && (phrase || this.loudRun >= SUSTAIN_HOPS);
+    const bright = brightNow && (phrase || this.brightRun >= SUSTAIN_HOPS);
+    // A transient opens the gate at once within a phrase (a syllable's plosive, a word's "t") — before 16 Dec at any time
+    // (before the first voice only a dark one): a plosive that starts a phrase is softened for the few ms until its vowel.
+    const transient = phrase && overRoom && hopDb - this.prevHopDb >= parameters.transientDb[0] && hopDb > -50 && (this.heardVoice || hfRatio < HF_RATIO);
     this.prevHopDb = hopDb;
     this.voiced = voiced;
+    this.inPhrase = phrase;
     this.evidence = this.clock >= this.warmEnd && (voiced || loud || bright || transient);
     if (voiced) this.holdUntil = this.clock + Math.round(parameters.hold[0] * sampleRate);
     else if (this.evidence) this.holdUntil = Math.max(this.holdUntil, this.clock + Math.round(SHORT_HOLD_S * sampleRate));
@@ -454,8 +560,11 @@ class SvGateProcessor extends AudioWorkletProcessor {
     const noise = this.noise;
     const gains = this.gains;
     const prevClean = this.prevClean;
-    // Learn the noise while the gate is closed and the input is at its floor (no voice, no breath in it).
-    const learn = !this.open && this.hopLevelDb <= this.floorDb + NS_LEARN_OVER_FLOOR_DB;
+    // Learn the noise while the gate is closed and the input is at its floor (no voice, no breath in it) — and (16 Dec)
+    // outside a phrase, from hops whose period finder saw nothing: never a quiet line the gate doubted.
+    // (and before the first voice has been heard at all, from the warm-up on: whatever is there then is the room)
+    const longShut = !this.open && this.clock - this.closedSince >= NS_LEARN_CLOSED_S * sampleRate;
+    const learn = !this.open && !this.inPhrase && (this.quietRun >= NS_LEARN_RUN || longShut || (!this.heardVoice && this.clock >= this.warmEnd)) && this.hopLevelDb <= this.floorDb + NS_LEARN_OVER_FLOOR_DB;
     const alpha = this.learned < NS_INIT_HOPS ? 0.25 : this.nsAlpha;
     if (learn) this.learned++;
     let eIn = 0;
@@ -470,7 +579,8 @@ class SvGateProcessor extends AudioWorkletProcessor {
       if (learn) noise[k] += (p - noise[k]) * alpha;
       let g = 1;
       const nk = noise[k];
-      if (enabled && nk > 1e-14) {
+      if (enabled && nk > 1e-14 && this.learned >= NS_INIT_HOPS) {
+        // (used only once the model has had its first NS_INIT_HOPS: a few hops of something at the start are no noise model)
         const gamma = p / nk; // the a-posteriori SNR
         const xi = this.dd * (prevClean[k] / nk) + (1 - this.dd) * Math.max(gamma - 1, 0); // the a-priori SNR, decision-directed
         g = xi / (1 + xi);
@@ -541,10 +651,12 @@ class SvGateProcessor extends AudioWorkletProcessor {
       const x2 = x * x;
       rms2 = x2 + aDet * (rms2 - x2);
       const levelDb = rms2 > 1e-12 ? 10 * Math.log10(rms2) : -120;
-      // The floor: down at once to a quieter moment, up slowly — the room, never a held note: it does not rise while a
-      // voice is heard (15 Dec), so a phrase however long never lifts it into itself.
+      // The floor: down at once to a quieter moment, up slowly — the room, never a held note: it does not rise within a
+      // phrase (15 Dec: while a hop was voiced; 16 Dec: within PHRASE_S of one), so a phrase however long never lifts it
+      // into itself, and music from the room's speakers — periodic most of the time — never becomes the room between its
+      // own notes and then shuts the gate on the singer.
       if (levelDb < floorDb) floorDb = levelDb;
-      else if (!this.voiced) floorDb += floorRise;
+      else if (!this.inPhrase) floorDb += floorRise;
       if (floorDb < -90) floorDb = -90;
       // The warm-up: the quietest moment of the stage's first fifth of a second is the floor it starts from (a loud room
       // is the room from the first word, not after a climb), and no evidence counts before it is known.
@@ -579,8 +691,9 @@ class SvGateProcessor extends AudioWorkletProcessor {
       }
       this.clock++;
       const open = this.evidence || this.clock < this.holdUntil;
+      if (open) this.closedSince = this.clock; // (while open it follows the clock: a shut is measured from the moment it began)
       this.open = open;
-      const wantDb = enabled ? (open ? 0 : -range) : 0;
+      const wantDb = enabled ? (open ? 0 : -range - (this.inPhrase ? 0 : DEEP_DB)) : 0;
       if (wantDb > gainDb) gainDb = wantDb + aAtk * (gainDb - wantDb);
       else gainDb = wantDb + aRel * (gainDb - wantDb);
       // The suppressor: the sample in, a hop every FHOP, the delayed sample out — with the gain of its own moment.

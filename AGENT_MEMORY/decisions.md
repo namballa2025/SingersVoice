@@ -119,6 +119,30 @@ Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subj
   vocal's source alone (`swapVocal`) rather than restarting the mix: a rider restarted from 0 dB dips the voice for
   seconds. A kept nudge is remembered as a device figure ('review') because it is a correction of exactly that figure.
 
+- **The desk microphone on speakers (16 Dec)** — the gate's non-voiced rules (loud, bright, transient) are bound to a
+  phrase because nothing in a click's own signal tells it from a plosive within the 2.7 ms the stage can wait; what
+  tells them apart is what follows (a vowel) or how long they last (an "s"), so a transient between phrases is never
+  evidence, a sustained loud or bright sound is, and a phrase-initial plosive after a rest is softened for the 15–20 ms
+  until its vowel opens the gate — the owner's "disable any digital operations noises" outweighs a softened "p"; the
+  old rule opened on any jump and every key press was a bang through the chain's makeup. The shut gate goes 12 dB deeper
+  outside a phrase because the stages behind it bring a softened click halfway back. The floor rises only outside a
+  phrase (not merely in unvoiced hops) because music from the room's speakers is periodic most of the time and not all
+  of it, and the floor it lifted shut the gate on the singer. The suppressor's learning asks for a run of periodless
+  hops, or a long shut, or the time before the first voice — not a single low-clarity hop, because music changing
+  chord gives one or two every change and would be learnt bit by bit, and not any closed moment, because a doubted
+  quiet line must never become the noise. The steady tone's purity moved from the 128-bin spectrum (0.95 for every low
+  voice) to the NSDF's half-period dip, and its period to a fraction of a sample at 0.15 %, because a held straight
+  note at 300 Hz with ±5 cents of drift met the old 0.4 % / 0.5 dB test; a false tone would shut the gate on a singer,
+  a missed whine only lets a whine through, so the rule errs toward missing. Speakers are a MODE, decided from the
+  output device's name and overridable with one tap, rather than a tick the singer must know to find: the owner never
+  found "I'm on speakers", and on speakers Hear myself is a loop and the music in the microphone is the floor; the
+  guess errs toward speakers because the wrong guess there costs a tap, the wrong guess the other way costs a take.
+  The recording's balance left the stage's Sound sheet because a control that changes nothing audible where it is
+  shown gets pushed to its stop (+21 dB) and wrecks what it does change; the ears' track became a dB stepper like its
+  neighbours so "bump it up" does what it says, and the ears got a limiter so +6 dB cannot clip. Cancel leaves the
+  screen because that is what the owner asked for, with one confirm because a 5-minute take is not thrown away by a
+  mis-tap.
+
 ## Picture
 - **10 Dec — the camera is asked for 4:3 and the saved take is a quarter (not half) bigger than the show stage**
   (`cameraSize` 1440×1080 / 960×720; `SOLO_SCALE` 1.25, the crown 8 % down): a phone's 4:3 sensor asked for 16:9 cuts

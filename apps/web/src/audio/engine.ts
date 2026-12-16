@@ -7,6 +7,7 @@ import { COUNT_ALONG, countAlong, type CountAlongResult } from './sync.ts';
 import type { VoxForgeParams } from '@singersvoice/protocol';
 import { hasAudioWorklet, isIOS } from '../lib/platform.ts';
 import { DUCK, leveler, MONITOR_RIDER } from './mixBus.ts';
+import { LIMITER_RATIO, makeCompressor, type Compressor } from './dynamics.ts';
 import { MIX_TARGETS } from './loudness.ts';
 import { BackingPlayer } from './player.ts';
 import { PcmRecorder } from './recorder.ts';
@@ -55,18 +56,25 @@ const BAND_MIN_HOPS = 200;
 export const COUNT_IN_READ_BEFORE_S = 0.3;
 /** The count-in's lead (s): the clicks and the read, before the music (the Studio's and the meets' count-in run this long). */
 export const COUNT_IN_LEAD_S = COUNT_ALONG.clicks * COUNT_ALONG.spacingS;
-/** A click for the count-in: a short tick in the ears (1.2 kHz, 2 ms up, a 12 ms fall; −12 dBFS), soft enough never to startle, sharp enough to count to. */
+/** The count-in click's level (dBFS peak): 16 Dec −18 — at −12 it stood 3 dB over the voice in the ears and came out of a room's speakers as a bang (the owner's recording of that night). */
+export const CLICK_DB = -18;
+/** A click for the count-in: a short tick in the ears (1 kHz, 2 ms up, a 12 ms fall; CLICK_DB), soft enough never to startle, sharp enough to count to. */
 export function clickBuffer(ctx: BaseAudioContext): AudioBuffer {
   const len = Math.round(0.03 * ctx.sampleRate);
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
   const d = buf.getChannelData(0);
+  const a = Math.pow(10, CLICK_DB / 20);
   for (let i = 0; i < len; i++) {
     const t = i / ctx.sampleRate;
     const env = Math.min(1, t / 0.002) * Math.exp(-t / 0.012);
-    d[i] = 0.25 * env * Math.sin(2 * Math.PI * 1200 * t);
+    d[i] = a * env * Math.sin(2 * Math.PI * 1000 * t);
   }
   return buf;
 }
+/** The ears' own ceiling (dBFS): the track the singer hears plus their own voice, under a limiter before the speakers (16 Dec). */
+export const EARS_CEILING_DB = -1;
+/** …with this much lookahead (s): a millisecond more on the way to the ears. */
+export const EARS_LIMITER_LOOKAHEAD_S = 0.001;
 export interface MeasuredLatency {
   ms: number;
   /** The microphone it was measured with (its label), '' when unknown. */
@@ -129,7 +137,8 @@ export class AudioEngine {
   private voiceMeter: AnalyserNode | null = null;
   private voiceBuf = new Float32Array(2048);
   private voiceSilentFor = 0;
-  private monitor: GainNode;
+  /** PERFORMER MODE's gate to the ears: the voice (through the monitor's rider) into `master`; 0 while Hear myself is off. Read by the e2e. */
+  readonly monitor: GainNode;
   private vocalOut: MediaStreamAudioDestinationNode | null = null;
   private micStream: MediaStream | null = null;
   private micSource: MediaStreamAudioSourceNode | null = null;
@@ -192,6 +201,7 @@ export class AudioEngine {
       await Promise.all(WORKLET_MODULES.map((m) => this.ctx.audioWorklet.addModule(`${base}worklets/${m}`)));
       this.rideMonitor();
       this.makeEarsDuck();
+      this.guardEars();
     } catch (e) {
       console.warn('AudioWorklet modules failed to load; falling back to plain chain', e);
       (this as { workletAvailable: boolean }).workletAvailable = false;
@@ -249,6 +259,31 @@ export class AudioEngine {
   private earsDuck: AudioWorkletNode | null = null;
   /** The ears' duck as it stands (dB, the lab and the e2e): what the music in the ears is moved by right now. */
   earsDuckDb = 0;
+  /**
+   * The ears' own limiter (16 Dec): everything bound for the speakers — the track at the singer's level (up to +6 dB
+   * over the performer level now), their own voice, the count-in — under EARS_CEILING_DB, so a loud chorus with a loud
+   * singer never clips on the way out. A millisecond of lookahead, counted in `earsLatencyMs`. Null without worklets.
+   */
+  private earsLimiter: Compressor | null = null;
+
+  private guardEars(): void {
+    if (!this.workletAvailable || this.earsLimiter) return;
+    try {
+      const lim = makeCompressor(this.ctx, true, { lookaheadFrames: Math.round(EARS_LIMITER_LOOKAHEAD_S * this.ctx.sampleRate), ramp: 0.01 });
+      lim.set({ thresholdDb: EARS_CEILING_DB, kneeDb: 0, ratio: LIMITER_RATIO, attackS: 0.0003, releaseS: 0.1, makeupDb: 0 }, 0);
+      this.master.disconnect(this.ctx.destination);
+      this.master.connect(lim.input);
+      lim.output.connect(this.ctx.destination);
+      this.earsLimiter = lim;
+    } catch {
+      this.earsLimiter = null;
+    }
+  }
+
+  /** What the ears' limiter adds on the way to the speakers (ms; 0 without it). */
+  get earsLatencyMs(): number {
+    return this.earsLimiter ? (this.earsLimiter.latencyFrames / this.ctx.sampleRate) * 1000 : 0;
+  }
 
   private makeEarsDuck(): void {
     if (!this.workletAvailable || this.earsDuck) return;
@@ -788,6 +823,22 @@ export class AudioEngine {
     if (this.talkback === on) return;
     this.talkback = on;
     this.aecSwap = this.aecSwap.then(() => this.applyAec()).catch(() => undefined);
+  }
+
+  /**
+   * The singer is on speakers (16 Dec, lib/listening.ts): echo cancellation on for as long as the microphone is open — the
+   * track and the count-in out of the room are taken back out of the microphone — changed in place like talk-back (the
+   * capture swapped under the chain where the browser will not change it; on iOS it waits for the next opening).
+   */
+  setSpeakers(on: boolean): void {
+    if (this.aecBase === on) return;
+    this.aecBase = on;
+    this.aecSwap = this.aecSwap.then(() => this.applyAec()).catch(() => undefined);
+  }
+
+  /** Whether echo cancellation is wanted on the microphone right now (speakers, or talk-back). */
+  get aecWanted(): boolean {
+    return this.aecBase || this.talkback;
   }
 
   private async applyAec(): Promise<void> {

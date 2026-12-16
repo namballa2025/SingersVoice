@@ -4,8 +4,8 @@
  * `SingersVoice/Config/*.json` in the active provider (Drive or device).
  */
 import { effect, signal } from '@preact/signals';
-import { applyPreset, AUDIO_SETTINGS_DEFAULTS, CONFIG_FILES, clampParams, TV_LOOKS, VOXFORGE_PRESETS, type AudioPluginSettings, type TvLook } from '@singersvoice/protocol';
-import { MIX_TRACK_DEFAULT_DB, MIX_VOCAL_DEFAULT_DB } from '../audio/gain.ts';
+import { applyPreset, AUDIO_SETTINGS_DEFAULTS, CONFIG_FILES, clampParams, EARS_TRACK_GAIN_MAX, EARS_TRACK_GAIN_MIN, TV_LOOKS, VOXFORGE_PRESETS, type AudioPluginSettings, type TvLook } from '@singersvoice/protocol';
+import { MIX_BALANCE_MAX, MIX_BALANCE_MIN, MIX_TRACK_DEFAULT_DB, MIX_VOCAL_DEFAULT_DB } from '../audio/gain.ts';
 import { FRAMINGS, PICTURES, type Framing, type Picture } from '../video/framing.ts';
 import { provider } from './session.ts';
 
@@ -38,7 +38,13 @@ export interface AppSettings {
   countIn: boolean;
   showCueDeck: boolean;
   audioInputId: string;
-  echoCancellation: boolean;
+  /**
+   * What the singer listens on (16 Dec; lib/listening.ts): 'auto' — the browser's guess from the output device's name
+   * (no headphones named: speakers); 'speakers' / 'headphones' — the singer's own word, kept. On speakers the music
+   * is kept out of the microphone by echo cancellation and Hear myself is off (it would feed back); on headphones
+   * echo cancellation is off (the cleanest voice) and Hear myself is the singer's to switch.
+   */
+  output: 'auto' | 'speakers' | 'headphones';
   /** The instrument: a second input (a guitar, keys… on a USB interface) summed into this singer's sound; which input, and its level in dB. */
   instrumentOn: boolean;
   instrumentDeviceId: string;
@@ -56,6 +62,8 @@ export interface AppSettings {
   mixV3: boolean;
   /** …and once more for every stored balance, with the two listening modes of 23 Nov (PUBLISH / PERFORMER). */
   mixV4: boolean;
+  /** …and once more on 16 Dec (the balance had been pushed up on the stage to hear the music; the ears have their own level now). */
+  mixV5: boolean;
   /** Host: the whole meet is filmed on this device (the show picture with the stage mix) straight into Drive, as one video. */
   recordMeet: boolean;
   /**
@@ -94,7 +102,7 @@ export const APP_DEFAULTS: AppSettings = {
   countIn: true,
   showCueDeck: true,
   audioInputId: '',
-  echoCancellation: false,
+  output: 'auto',
   instrumentOn: false,
   instrumentDeviceId: '',
   instrumentDb: 0,
@@ -106,6 +114,7 @@ export const APP_DEFAULTS: AppSettings = {
   mixV2: true,
   mixV3: true,
   mixV4: true,
+  mixV5: true,
   recordMeet: true,
   youtubePrivacy: 'unlisted',
   tvLook: 'both',
@@ -158,8 +167,19 @@ function migrateApp(v: AppSettings): AppSettings {
   // earlier build to make up for the old mix (the track pushed up over a voice that could not rise) now works against
   // it: every stored balance goes back to 0 / 0 once; the controls stay for the singer's own taste from here on.
   if (stored.mixV4 !== true) v = { ...v, mixV4: true, trackDb: MIX_TRACK_DEFAULT_DB, vocalDb: MIX_VOCAL_DEFAULT_DB };
+  // 16 Dec: "I'm on speakers" (echo cancellation, a tick) became the Listening choice; a tick set once says speakers.
+  const legacyAec = (stored as { echoCancellation?: boolean }).echoCancellation;
+  if (!('output' in stored) || (v.output !== 'auto' && v.output !== 'speakers' && v.output !== 'headphones')) v = { ...v, output: legacyAec === true ? 'speakers' : 'auto' };
+  delete (v as Partial<Record<'echoCancellation', unknown>>).echoCancellation;
+  // 16 Dec: the Track / Vocal balance back to 0 / 0 once more (`mixV5`) — on the stage it stood where the ears' track
+  // level belonged, and a balance pushed up there to hear the music (the owner's +10.5, +21 dB) buried the voice in
+  // every recording; the stage's Sound sheet now carries the ears' own level, and the recording's balance is set in
+  // the review, where it is heard.
+  if (stored.mixV5 !== true) v = { ...v, mixV5: true, trackDb: MIX_TRACK_DEFAULT_DB, vocalDb: MIX_VOCAL_DEFAULT_DB };
   if (!Number.isFinite(Number(v.trackDb))) v = { ...v, trackDb: MIX_TRACK_DEFAULT_DB };
   if (!Number.isFinite(Number(v.vocalDb))) v = { ...v, vocalDb: MIX_VOCAL_DEFAULT_DB };
+  // …and within the controls' reach (±12 since 16 Dec), wherever the save came from.
+  v = { ...v, trackDb: Math.max(MIX_BALANCE_MIN, Math.min(MIX_BALANCE_MAX, v.trackDb)), vocalDb: Math.max(MIX_BALANCE_MIN, Math.min(MIX_BALANCE_MAX, v.vocalDb)) };
   if (!TV_LOOKS.includes(v.tvLook)) v = { ...v, tvLook: 'both' };
   if (!Array.isArray(v.hiddenBackgrounds) || v.hiddenBackgrounds.some((x) => typeof x !== 'string')) v = { ...v, hiddenBackgrounds: [] };
   if (typeof v.socialOffer !== 'boolean') v = { ...v, socialOffer: true };
@@ -180,7 +200,7 @@ function sanitizeAudio(a: AudioPluginSettings): AudioPluginSettings {
     params: factory ? applyPreset(params, factory) : params,
     tempo: Math.min(1.5, Math.max(0.5, Number(a.tempo) || 1)),
     keyShift: Math.min(6, Math.max(-6, Math.round(Number(a.keyShift) || 0))),
-    backingGain: Math.min(1, Math.max(0, Number(a.backingGain) ?? 0.85)),
+    backingGain: Math.min(EARS_TRACK_GAIN_MAX, Math.max(EARS_TRACK_GAIN_MIN, Number.isFinite(Number(a.backingGain)) ? Number(a.backingGain) : 0.85)),
     monitorDb: Math.min(24, Math.max(-24, Number.isFinite(Number(a.monitorDb)) ? Number(a.monitorDb) : 0)),
   };
 }

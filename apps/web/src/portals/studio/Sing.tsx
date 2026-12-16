@@ -15,7 +15,7 @@ import { IcCamera, IcCameraOff, IcDownload, IcFlip, IcHeadphones, IcHome, IcImag
 import { KaraokeVideo } from '../../components/KaraokeVideo.tsx';
 import { CueDeck, LyricsPanel } from '../../components/LyricsPanel.tsx';
 import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice } from '../../components/MicStatus.tsx';
-import { EarsDelayNote, EarsLevel, MixBalance } from '../../components/MixBalance.tsx';
+import { EarsDelayNote, EarsLevel, EarsTrack, ListeningChip, ListeningChoice, MixBalance } from '../../components/MixBalance.tsx';
 import { SeekBar } from '../../components/SeekBar.tsx';
 import { SoundSettingsPanel, VoicePreview } from '../../components/SoundPreview.tsx';
 import { PictureChoices } from '../../components/PictureChoices.tsx';
@@ -26,7 +26,8 @@ import { Empty, Field, Progress, Sheet, Spinner, Switch } from '../../components
 import { catalogAvailable, isSameTrack, myCatalogUserId, pullCatalogTrack, searchCatalog } from '../../lib/catalog.ts';
 import { ensureRegistered, recordAccess } from '../../lib/registry.ts';
 import { go, href } from '../../lib/nav.ts';
-import { headphonesLikely, isIOS, keepAwake } from '../../lib/platform.ts';
+import { isIOS, keepAwake } from '../../lib/platform.ts';
+import { monitorOn, onSpeakers, watchOutputs } from '../../lib/listening.ts';
 import { inviteOf, invitePerformance, inviteShow, JoinLayers, joinOfTake, loadInvite, type JoinMaterial } from '../../lib/joins.ts';
 import { shareOrCopy } from '../../lib/download.ts';
 import { buildManifest, saveTake as persistTake, type TakeResult } from '../../lib/takes.ts';
@@ -171,7 +172,8 @@ export function Sing(props: { id?: string; joinId?: string }) {
   const [bgOpen, setBgOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [take, setTake] = useState<TakeResult | null>(null);
-  const [headphones, setHeadphones] = useState<boolean | null>(null);
+  /** Speakers or headphones (lib/listening.ts): read here so the stage follows a change at once. */
+  const speakers = onSpeakers.value;
   const engineRef = useRef<AudioEngine | null>(null);
   /** What the microphone heard of the track on the last take: the lag found beyond the device's figures (ms), or null. */
   const [heardShift, setHeardShift] = useState<number | null>(null);
@@ -253,8 +255,9 @@ export function Sing(props: { id?: string; joinId?: string }) {
       toast(errorText(e), 'error', 9000);
       go(props.joinId ? '/studio/performances' : '/studio/sing', true);
     });
-    void headphonesLikely().then(setHeadphones);
+    const stopWatching = watchOutputs(); // speakers or headphones: the browser's guess, kept fresh while on the stage
     return () => {
+      stopWatching();
       cancelAnimationFrame(raf.current);
       camera.close();
       feed.dispose();
@@ -343,17 +346,18 @@ export function Sing(props: { id?: string; joinId?: string }) {
     show.setBackground(item ?? null, backgroundSrc(item));
   }, [app.backgroundId, bgItems.length, myBgItems]);
 
-  // Apply FX whenever settings change.
+  // Apply FX whenever settings change — and the listening (16 Dec): on speakers Hear myself is off and echo cancellation on.
   useEffect(() => {
     const e = engineRef.current;
     if (!e) return;
     e.applyFx(audio.params);
-    e.setMonitor(audio.monitor);
+    e.setMonitor(monitorOn.peek());
+    e.setSpeakers(speakers);
     e.setMonitorLevel(audio.monitorDb);
     e.player?.setGain(audio.backingGain);
     e.player?.setTempo(join ? 1 : audio.tempo); // a join sings the show as it was sung: no tempo, no key shift
     e.player?.setKeyShift(join ? 0 : audio.keyShift);
-  }, [audio, join]);
+  }, [audio, join, speakers]);
 
   // Camera on/off follows settings while on stage — never for an audio-only account (roles.ts): its takes carry the voice alone.
   const videoAllowed = role.value !== 'audio'; // a solo take with a picture is everyone's; only an audio-only role has none
@@ -525,8 +529,12 @@ export function Sing(props: { id?: string; joinId?: string }) {
     setPhase('playing');
   };
 
-  /** Stop everything and throw the take away — nothing is saved; back to the stage as it was before Start (the camera stays). */
-  const cancelTake = async () => {
+  /**
+   * Stop everything and throw the take away — nothing is saved — and leave the stage (16 Dec: the owner's "a chance to
+   * cancel at any point and exit that screen"): to the track list (a join: the performances), or Home from the Home
+   * button. During the count-in, the song and a pause alike. The camera and the microphone are let go with the stage.
+   */
+  const cancelTake = async (leaveTo: string) => {
     const engine = engineRef.current;
     if (!engine) return;
     if (!confirm('Stop and throw this take away? Nothing of it is saved.')) return;
@@ -548,6 +556,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
       tMs.value = 0;
       setPhase('ready');
       toast('Take cancelled — nothing was saved', 'ok', 4000);
+      go(leaveTo);
     }
   };
 
@@ -783,7 +792,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
           <SeekBar tMs={tMs} durationMs={track.durationMs} onSeek={!join && (phase === 'playing' || phase === 'paused') ? seek : undefined} />
           <div class="main">
             {live ? (
-              <button class="btn icon" aria-label="Cancel the take" title="Cancel: stop and throw this take away (nothing is saved)" data-cancel-take onClick={() => void cancelTake()}>
+              <button class="btn icon" aria-label="Home — stop and throw this take away" title="Home: stop and throw this take away (nothing is saved), then leave the stage" data-cancel-home onClick={() => void cancelTake('/')}>
                 <IcHome />
               </button>
             ) : (
@@ -794,7 +803,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
             <button class={`btn icon ${app.cameraOn && videoAllowed ? 'on' : ''}`} aria-label="Camera" title={videoAllowed ? 'Camera' : 'Your account is audio only — no camera'} onClick={() => updateApp({ cameraOn: !app.cameraOn })} disabled={busy || !videoAllowed}>
               {app.cameraOn && videoAllowed ? <IcCamera /> : <IcCameraOff />}
             </button>
-            <button class={`btn icon ${audio.monitor ? 'on' : ''}`} aria-label="Hear myself" title="Hear myself (use headphones)" onClick={() => updateAudio({ monitor: !audio.monitor })}>
+            <button class={`btn icon ${monitorOn.value ? 'on' : ''}`} aria-label="Hear myself" title={speakers ? 'Hear myself is for headphones — on speakers it would feed back (tap the speakers chip if you are on headphones)' : 'Hear myself (headphones)'} disabled={speakers} data-hear-myself={monitorOn.value ? 'on' : 'off'} onClick={() => updateAudio({ monitor: !audio.monitor })}>
               <IcHeadphones />
             </button>
             <button class="btn icon" aria-label="Sound" title="Sound: the voice preset and its tweaks, the microphone, the track and vocal volumes" onClick={() => setFxOpen(true)}>
@@ -826,6 +835,9 @@ export function Sing(props: { id?: string; joinId?: string }) {
                 <button class="btn big accent" onClick={() => void finish()}>
                   <IcStop /> Finish
                 </button>
+                <button class="btn ghost" title="Cancel: stop, throw this take away (nothing is saved) and leave the stage" data-cancel-take onClick={() => void cancelTake(join ? '/studio/performances' : '/studio/sing')}>
+                  Cancel
+                </button>
               </>
             ) : (
               <>
@@ -846,11 +858,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
                   {pitch && pitch.clarity > 0.7 ? `${noteName(pitch.midi)} ${pitch.cents >= 0 ? '+' : ''}${pitch.cents}¢` : 'mic on'}
                 </span>
               )}
-              {!live && headphones === false && (
-                <span class="chip warn">
-                  <IcHeadphones size={14} /> headphones recommended
-                </span>
-              )}
+              <ListeningChip />
             </div>
             <span class="chip" style={{ borderColor: SLOT_COLORS[mySlot] }}>
               <span class="dot" style={{ background: SLOT_COLORS[mySlot] }} /> Singer {mySlot}
@@ -861,6 +869,16 @@ export function Sing(props: { id?: string; joinId?: string }) {
 
       <Sheet open={fxOpen} onClose={() => setFxOpen(false)} title="Sound">
         <div class="stack">
+          <ListeningChoice />
+          <div class="grid-2" data-what-you-hear>
+            <Field label={speakers ? 'The track from the speakers' : 'The track in your ears'} hint="What you hear while singing. The recording gets the track at the mix's own level — its balance is set on the review, where you hear it.">
+              <EarsTrack compact />
+            </Field>
+            <Field label="Your voice in your ears" hint={speakers ? 'Hear myself is off on speakers: you hear yourself in the room.' : 'Performer mode: only what you hear of yourself, with Hear myself on.'}>
+              <EarsLevel compact />
+              {monitorOn.value && <EarsDelayNote engine={engineRef.current} />}
+            </Field>
+          </div>
           <PresetChips value={audio} onChange={updateAudio} />
           <MicStatus
             engine={engineRef.current}
@@ -870,22 +888,14 @@ export function Sing(props: { id?: string; joinId?: string }) {
               void openMicWithCamera(engine, camera).catch((e) => toast(errorText(e), 'error'));
             }}
           />
-          <MixBalance />
           <div class="grid-2">
-            <Field label={`Backing level in your ears ${Math.round(audio.backingGain * 100)}%`}>
-              <input type="range" min={0} max={1} step={0.01} value={audio.backingGain} onInput={(e) => updateAudio({ backingGain: Number((e.currentTarget as HTMLInputElement).value) })} />
-            </Field>
             <Field label={join ? 'Tempo 1.00× (a join sings the show as it was sung)' : `Tempo ${audio.tempo.toFixed(2)}× (key kept)`}>
               <input type="range" min={0.5} max={1.5} step={0.01} value={join ? 1 : audio.tempo} disabled={join !== null} data-tempo onInput={(e) => updateAudio({ tempo: Number((e.currentTarget as HTMLInputElement).value) })} />
             </Field>
             <Field label={join ? 'Key shift 0 st (as it was sung)' : `Key shift ${audio.keyShift > 0 ? '+' : ''}${audio.keyShift} st`}>
               <input type="range" min={-6} max={6} step={1} value={join ? 0 : audio.keyShift} disabled={join !== null} data-key-shift onInput={(e) => updateAudio({ keyShift: Number((e.currentTarget as HTMLInputElement).value) })} />
             </Field>
-            <Switch checked={audio.monitor} onChange={(v) => updateAudio({ monitor: v })} label="Hear myself" hint="Only with headphones — speakers will feed back." />
-            <Field label="Your voice in your ears" hint="Performer mode: only what you hear of yourself. The recording gets its own, stronger balance (Track / Vocal volume above).">
-              <EarsLevel compact />
-              {audio.monitor && <EarsDelayNote engine={engineRef.current} />}
-            </Field>
+            <Switch checked={audio.monitor && !speakers} onChange={(v) => updateAudio({ monitor: v })} label="Hear myself" hint={speakers ? 'Off on speakers (they would feed back) — say Headphones above to have it.' : 'Your own voice in your headphones, through the sound you chose.'} />
           </div>
           {!live && <VoicePreview engine={engineRef.current} compact />}
           <FxPanel value={audio} onChange={updateAudio} />
@@ -1164,7 +1174,7 @@ export function Review(props: {
             <button class="btn icon" aria-label="Forward 10 seconds" title="Forward 10 seconds" data-review-forward onClick={() => skip(10_000)}>
               <IcSkipBack style="transform:scaleX(-1)" />
             </button>
-            <MixBalance compact />
+            <MixBalance compact what="in the recording" />
             <div style="flex:1">
               <div class="label">Vocal alignment {nudge >= 0 ? '+' : ''}{nudge} ms</div>
               <input type="range" min={-600} max={600} step={10} value={nudge} onInput={(e) => setNudge(Number((e.currentTarget as HTMLInputElement).value))} data-review-align />

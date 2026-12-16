@@ -37,6 +37,12 @@ hears is PERFORMER MODE; every saved or sent output is PUBLISH MODE through the 
   **Save** (a kept performance, voice only) or **Discard** — until it is saved or thrown away. After a take with a
   dropout the singer is told how many and how long. Drive keeps the dry file as a third file beside the take; it moves
   and goes with it.
+- 16 Dec: during a take a plain **Cancel** beside Finish (from the count-in on, while paused too) stops, throws the take
+  away and leaves the stage for the track list (a join: the performances); the Home icon does the same and goes Home;
+  one confirm each. The recording's Track / Vocal balance is set on the review (beside the playback, heard) and in
+  Settings — not on the stage's Sound sheet, which carries what the singer HEARS (the track you hear, your voice in your
+  ears). On speakers (`lib/listening.ts`) the take is captured with echo cancellation (the music out of the room taken
+  back out of the microphone); on headphones without.
 - The review's Vocal alignment (15 Dec evening): ±600 ms, heard on the spot while the take plays (the vocal's source
   alone restarted at its new place through the same rider — `TakePlayback.setVocalAt`); a nudge of 20 ms or more kept
   with a saved take is remembered for the next take on this device ('review'), with a toast saying so. A noisy
