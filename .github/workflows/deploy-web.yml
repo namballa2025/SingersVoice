@@ -1,15 +1,19 @@
 name: Deploy web
 
 # The app is built once per host and published to both, on every push to main:
-#   · Cloudflare Pages — the site at https://www.singersvoice.com (served from /; docs/HOSTING.md).
-#     Runs when the repo variable CF_PAGES_PROJECT names the Pages project (e.g. singersvoice → singersvoice.pages.dev).
+#   · Cloudflare Pages — the site at https://www.singersvoice.com (served from /; docs/HOSTING.md). Always (16 Dec; the
+#     repo variable CF_PAGES set to `off` stops it); the project is `singersvoice` (singersvoice.pages.dev) unless the repo
+#     variable CF_PAGES_PROJECT names another. tools/cf/pages-deploy.mjs creates the project, deploys, attaches the custom
+#     domains and writes their DNS records when the token may, and lists in the job summary whatever is left to do by hand.
+#     Once www.singersvoice.com is active, the GitHub page's build sends its visitors there (VITE_CANONICAL_ORIGIN).
 #   · GitHub Pages — https://namballa2025.github.io/SingersVoice/ (served from /SingersVoice/), kept while the move is on
 #     (the repo's own page: it was singersvoice.github.io/SingersVoice/ while the repo lived in the Enterprise org, until 11 Dec).
 #     Set the repo variable GH_PAGES to `off` to stop publishing there.
 # Repo → Settings → Secrets and variables → Actions: variables VITE_GOOGLE_CLIENT_ID, VITE_GOOGLE_API_KEY, VITE_CONTROL_URL
-# (optional — else discovered from Cloudflare), CF_PAGES_PROJECT, GH_PAGES, VITE_CANONICAL_ORIGIN (optional: once the domain
-# works, `https://www.singersvoice.com` sends the GitHub page's visitors there); secrets CLOUDFLARE_API_TOKEN (Workers Scripts
-# + Cloudflare Pages: Edit), CLOUDFLARE_ACCOUNT_ID.
+# (optional — else discovered from Cloudflare), CF_PAGES (`off` to stop the Cloudflare deploy), CF_PAGES_PROJECT (optional),
+# GH_PAGES (`off` to stop the GitHub page), VITE_CANONICAL_ORIGIN (optional: overrides the domain the GitHub page sends its
+# visitors to); secrets CLOUDFLARE_API_TOKEN (Workers Scripts: Edit + Cloudflare Pages: Edit + for the domain's zone Zone: Read
+# and DNS: Edit), CLOUDFLARE_ACCOUNT_ID.
 
 on:
   push:
@@ -32,12 +36,15 @@ concurrency:
 
 jobs:
   cloudflare:
-    if: vars.CF_PAGES_PROJECT != ''
+    if: vars.CF_PAGES != 'off'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
       name: cloudflare-pages
+      url: ${{ steps.deploy.outputs.canonical || steps.deploy.outputs.url }}
+    outputs:
       url: ${{ steps.deploy.outputs.url }}
+      canonical: ${{ steps.deploy.outputs.canonical }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,16 +71,20 @@ jobs:
           VITE_CONTROL_URL: ${{ steps.control.outputs.url }}
           VITE_APP_VERSION: ${{ github.sha }}
         run: npm run build
-      - name: Deploy to Cloudflare Pages
+      - name: Deploy to Cloudflare Pages (the project, the domains, their DNS)
         id: deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT }}
+          CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT || 'singersvoice' }}
+          CF_PAGES_DOMAINS: ${{ vars.CF_PAGES_DOMAINS || 'www.singersvoice.com,singersvoice.com' }}
         run: node tools/cf/pages-deploy.mjs
 
   build:
-    if: vars.GH_PAGES != 'off'
+    # The GitHub page, kept while the move is on — built after the Cloudflare deploy so that, once the domain is active,
+    # this build sends its visitors there (the app at the old address redirects: main.tsx VITE_CANONICAL_ORIGIN).
+    if: always() && vars.GH_PAGES != 'off'
+    needs: cloudflare
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -101,7 +112,7 @@ jobs:
           VITE_GOOGLE_API_KEY: ${{ vars.VITE_GOOGLE_API_KEY }}
           VITE_CONTROL_URL: ${{ steps.control.outputs.url }}
           VITE_APP_VERSION: ${{ github.sha }}
-          VITE_CANONICAL_ORIGIN: ${{ vars.VITE_CANONICAL_ORIGIN }}
+          VITE_CANONICAL_ORIGIN: ${{ vars.VITE_CANONICAL_ORIGIN || needs.cloudflare.outputs.canonical }}
         run: npm run build
       - uses: actions/configure-pages@v5
         with:

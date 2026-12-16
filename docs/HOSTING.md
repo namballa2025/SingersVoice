@@ -38,41 +38,40 @@ those the app was opened at (the app says where it lives on each checkout; the s
 
 ## The move, step by step
 
-Everything is done once. The code is already in the repo.
+Everything is done once. The code is already in the repo — and since 16 Dec the workflow does the Cloudflare side
+itself on every push: the Pages project, the deploy, the custom domains `www.singersvoice.com` and `singersvoice.com`
+attached to the project, their DNS records written when the domain is on the account and the token may edit DNS,
+and the job summary (**Actions → Deploy web → the run → Summary**) listing whatever is still left to do by hand.
+No repo variable is needed (`CF_PAGES_PROJECT` only to use another project name; `CF_PAGES=off` to stop it).
 
 ### 1. Cloudflare: the token
 
-The deploy uses the same `CLOUDFLARE_API_TOKEN` as `sv-control`, which needs one more permission.
+The deploy uses the same `CLOUDFLARE_API_TOKEN` as `sv-control`, which needs three more permissions.
 
 1. https://dash.cloudflare.com/profile/api-tokens → the token used for SingersVoice → **Edit**
    (or **Create Token → Edit Cloudflare Workers** template and replace the GitHub secret).
-2. Permissions — add **Account → Cloudflare Pages → Edit** (keep *Workers Scripts → Edit* and the rest).
+2. Permissions — add **Account → Cloudflare Pages → Edit**, **Zone → Zone → Read** and **Zone → DNS → Edit**
+   (keep *Workers Scripts → Edit* and the rest); Zone Resources: *All zones* or `singersvoice.com`.
 3. **Continue to summary → Save**. If you made a new token: GitHub → repo → **Settings → Secrets and variables →
    Actions → Secrets → `CLOUDFLARE_API_TOKEN` → Update** and paste it. (The token is pasted only there, never in chat.)
 
-### 2. GitHub: turn the Cloudflare deploy on
+### 2. Cloudflare: the domain on the account
 
-Repo → **Settings → Secrets and variables → Actions → Variables → New repository variable**:
+`singersvoice.com` has to be on Cloudflare for the records and the certificate to be made for you. If it is not yet:
+Cloudflare dashboard → **Add a domain** → `singersvoice.com` → **Free** → Cloudflare shows two nameservers → set them
+at the registrar where the domain was bought (replacing the registrar's own; the registrar's help page says where).
+Active within minutes to a day; the dashboard says *Active* when it is.
 
-- `CF_PAGES_PROJECT` = `singersvoice` (the Pages project's name; its own address becomes `singersvoice.pages.dev`).
+### 3. GitHub: run the deploy
 
-Then push (or **Actions → Deploy web → Run workflow**). The workflow builds the app for `/`, creates the Pages
-project if it does not exist and deploys. The job's summary shows the `pages.dev` address — open it: the app must
-work there (Google sign-in will not yet — step 4).
+Push anything, or **Actions → Deploy web → Run workflow**. Open the run's **Summary**: it says the `pages.dev`
+address, each domain's state (*active* with its https address, or *initializing* while Cloudflare checks the record
+and issues the certificate — minutes), and the next thing to do by hand if there is one (the token's permission, the
+nameservers, the Google origin). Run it again after each of those. When both domains are *active*,
+https://www.singersvoice.com is the app with the padlock, and the GitHub page sends its visitors there.
 
-### 3. Cloudflare: the domain
-
-Your domain `singersvoice.com` should be on Cloudflare (if the registrar is elsewhere: Cloudflare dashboard →
-**Add a domain** → follow the nameserver change at the registrar; it is free).
-
-1. Dashboard → **Workers & Pages → singersvoice (Pages) → Custom domains → Set up a custom domain**.
-2. Enter `www.singersvoice.com` → **Continue** → **Activate domain**. Cloudflare adds the DNS record (a CNAME to
-   `singersvoice.pages.dev`) and the certificate itself when the domain is on Cloudflare; otherwise it shows the
-   CNAME to add at your DNS provider.
-3. Repeat for `singersvoice.com` (the bare domain) so both work. Then make the bare domain go to `www`:
-   **Websites → singersvoice.com → Rules → Redirect Rules → Create rule** → *Redirect from Root to WWW* template
-   (301). (Or leave both serving the app — the service allows both origins.)
-4. Open https://www.singersvoice.com — the app, with the padlock.
+(Optional: the bare domain to `www` — **Websites → singersvoice.com → Rules → Redirect Rules → Create rule** →
+*Redirect from Root to WWW* template, 301. Both serve the app otherwise; the service allows both origins.)
 
 ### 4. Google: let the new address sign people in
 

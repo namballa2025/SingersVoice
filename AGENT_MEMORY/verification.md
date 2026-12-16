@@ -41,6 +41,10 @@ sits under −55, the owner's 15 Dec one near −35. A saved file: the 12–20 k
 a band energy) is the hiss — neither a voice nor music has much up there; the 15 Dec file read −34 dBFS before the
 music, a clean mix reads under −50.
 
+The Cloudflare deploy script (`tools/cf/pages-deploy.mjs`) is exercised without a network by
+`node tools/cf/pages-deploy.check.mjs` (five scripted states of the Cloudflare API; each must end with exit 0, the
+expected lines and outputs). Run it after any change to the script.
+
 Rules: labs and e2es run in CI (`.github/workflows/ci.yml`); run the audio lab after any change under
 `apps/web/src/audio` or `apps/web/public/worklets`; **run the capture lab after any change to `recorder.js`,
 `recorder.ts`, `takeStore*.ts`, `takeJournal.ts` or `wav.ts`**; run the studio and live e2es after any change to the

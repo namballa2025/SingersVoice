@@ -2,6 +2,23 @@
 
 Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
 
+## 16 Dec 2026, 02:53 — "deploy to singersvoice.com for now": the Cloudflare side done by the workflow
+- The owner: "can we deploy to singersvoice.com actual domain for now and deploy? Lets not go the route of
+  namballa2025.github.io/SingersVoice/". The Cloudflare job of Deploy web had been skipped on every push since 11 Dec
+  (it waited for the repo variable `CF_PAGES_PROJECT`, step 2 of the move the owner never got to).
+- Done: `tools/cf/pages-deploy.mjs` rewritten — the project made, the deploy, the custom domains attached
+  (`www.singersvoice.com`, `singersvoice.com`; `CF_PAGES_DOMAINS`), their DNS records written when the zone is on the
+  account and the token may (proxied CNAMEs to `singersvoice.pages.dev`, an old A/AAAA on the name removed), each
+  domain's state and the one thing left to do by hand in the job summary (the token's permissions, the nameservers,
+  the Google origin); never a failed job for a missing permission, exit 1 only for a failed deploy. The job runs on
+  every push (`CF_PAGES=off` stops it; the project `singersvoice` unless `CF_PAGES_PROJECT`); outputs `url` and
+  `canonical` (the https domain once active) — the GitHub page's build takes `canonical` as `VITE_CANONICAL_ORIGIN`
+  (the build job `needs: cloudflare`, `if: always()`), so the old address sends its visitors to the domain. Exercised
+  against a scripted Cloudflare API in five states (`tools/cf/pages-deploy.check.mjs`): a project to make, all there,
+  no Pages permission, no zone on the account, no zone permission. By hand for the owner: the token's three extra
+  permissions (Pages: Edit, Zone: Read, DNS: Edit), the domain on Cloudflare (nameservers) if it is not, the Google
+  origin. `docs/HOSTING.md` rewritten for it.
+
 ## 16 Dec 2026, 02:44 — the address itself: the GitHub page moved with the repo on 11 Dec
 - A hard reload of the owner's tab answered GitHub's "There isn't a GitHub Pages site here" at
   `singersvoice.github.io/SingersVoice/settings`: that page was the Enterprise org's and went with the org when the
