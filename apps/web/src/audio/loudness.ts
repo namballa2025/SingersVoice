@@ -158,7 +158,9 @@ export function measureLoudness(channels: Float32Array[], sampleRate: number): L
   const n = Math.min(...chs.map((c) => c.length));
   const blockLen = Math.round(0.4 * sampleRate);
   const hop = Math.round(0.1 * sampleRate);
-  const weights = chs.length >= 5 ? [1, 1, 1, Math.pow(10, 0.15), Math.pow(10, 0.15)] : chs.map(() => 1);
+  // A mono signal is heard in both ears (the graph plays it L = R): its loudness is the two channels' — twice the power,
+  // +3 dB (16 Dec 22:46: a mono track measured as one channel was normalised 3 dB short and played 3 dB hot).
+  const weights = chs.length >= 5 ? [1, 1, 1, Math.pow(10, 0.15), Math.pow(10, 0.15)] : chs.length === 1 ? [2] : chs.map(() => 1);
   // Per-channel cumulative sums of the K-weighted squares, so every block's mean square is two lookups.
   const blockPower: number[] = [];
   const cum: Float64Array[] = [];
@@ -265,7 +267,8 @@ export function bufferLoudnessAsync(buffer: AudioBuffer): Promise<Loudness> {
   });
 }
 
-const CACHE_KEY = 'sv.loudness';
+// v2 (16 Dec 2026, 22:46): a mono track is measured as heard — in both ears; the v1 figures read it 3 dB short.
+const CACHE_KEY = 'sv.loudness.v2';
 /** Remembered measurements by track id (a track is decoded once per device for its loudness; afterwards this answers). */
 export function cachedLoudness(trackId: string): Loudness | null {
   try {
@@ -285,6 +288,7 @@ export function rememberLoudness(trackId: string, l: Loudness): void {
     const ids = Object.keys(all);
     for (const id of ids.slice(0, Math.max(0, ids.length - 200))) delete all[id];
     localStorage.setItem(CACHE_KEY, JSON.stringify(all));
+    localStorage.removeItem('sv.loudness'); // the v1 figures: gone with the first new measurement
   } catch {
     /* storage unavailable: measure again next time */
   }

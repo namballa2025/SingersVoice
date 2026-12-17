@@ -26,6 +26,14 @@ export interface TakeResult {
   latencyCompMs: number;
   sampleRate: number;
   startedAtEpochMs: number;
+  /**
+   * What the take was recorded with (16 Dec 22:46), for making it again on the review (audio/remix.ts): the leveller's
+   * trim (dB) the dry original wants before the chain, the microphone's band, how much of the vocal's start is the
+   * count-in (silence in the saved vocal), the Track / Vocal balance the show's own soundtrack was mixed at.
+   */
+  recorded?: { trimDb: number; narrowband: boolean; silentUntilMs: number; trackDb: number; vocalDb: number; /** The show's own lag and the hold on the track in its mix (ms): where the track sat on the video's timeline. */ lagMs: number; trackHoldMs: number };
+  /** The voice was re-made from the dry original on the review (the saved vocal is that one; the show video is re-mixed on Save). */
+  remade?: boolean;
 }
 
 export async function buildManifest(

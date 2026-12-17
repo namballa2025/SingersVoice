@@ -42,7 +42,14 @@ had to close and reopen the app.
   Audio in Performer mode = what the singer hears (see `audio-modes.md`: PERFORMER MODE).
 - **Publisher / Publish mode** — the show for others and the record of it: the performers huge on an elegant stage,
   **no lyrics**, the backing track blended with every singer's vocal (each with their own voice settings); the
-  saved take / film, the broadcast, the audience's stage. Audio = PUBLISH MODE.
+  saved take / film, the broadcast, the audience's stage. Audio = PUBLISH MODE. The sound of a take is changeable
+  AFTER the song (16 Dec 23:04: the review's Sound sheet re-renders the dry original through the chain offline; Save
+  re-mixes the video; the balance's Vocal to +18) and every saved thing has a Download (the review's video or vocal,
+  the meet's film).
+
+Lists (16 Dec 23:04, the housekeeping rule): a list that can be deleted from has a tick on every row, Select all and
+Delete selected (N) with one confirmation; a list that can grow long has a search (and a filter where one is natural:
+Open / Ended, Saved / Temp, a date range on the publishing history).
 
 The live stream must match what the singer sees of themselves in Performer mode (framing choices strictly kept,
 no extra zoom); the stage is one straight row of equal singers (up to 10) **ordered from the middle out** (24 Nov:

@@ -259,6 +259,7 @@ class SvPitchShifterProcessor extends AudioWorkletProcessor {
           w = (w + 1) & mask;
         }
       }
+      for (let ch = channels; ch < output.length; ch++) output[ch].set(output[0]); // a mono input into a stereo output: both ears
       this.w = (this.w + frames) & mask;
       this.d = this.mid;
       this.spliceLeft = 0;
@@ -310,6 +311,9 @@ class SvPitchShifterProcessor extends AudioWorkletProcessor {
         output[ch][i] = dry * (1 - wet) + v * wet;
       }
     }
+    // Output channels beyond the input's carry the first (a mono track into a stereo output plays in both ears; 16 Dec
+    // 22:46: it played in the left alone — the right stayed silent).
+    for (let ch = channels; ch < output.length; ch++) output[ch].set(output[0]);
     this.w = (w0 + frames) & mask;
     this.d = d;
     this.d2 = d2;

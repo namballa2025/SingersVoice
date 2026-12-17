@@ -15,6 +15,7 @@
  */
 import { formatMs, joinPath, singersLine, type JoinInvite, type MeetPerformance } from '@singersvoice/protocol';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { usePicks } from '../../lib/picks.ts';
 import { ClipSheet } from '../../components/ClipSheet.tsx';
 import { IcDownload, IcPlay, IcShare, IcStop, IcTrash, IcUsers } from '../../components/icons.tsx';
 import { SaveStatus } from '../../components/SaveStatus.tsx';
@@ -75,7 +76,10 @@ export function Performances() {
     () => (list ?? []).filter((p) => !showIds.has(p.performanceId) && (p.chapters?.length || p.chapter)).map((p) => ({ performanceId: p.performanceId, meetId: p.meetId ?? '', meetTitle: p.meetTitle ?? '', hostUserId: me ?? '', hostName: '', songTitle: p.trackTitle, trackId: p.trackId, singers: p.singers ?? [], link: p.link ?? null, videoLink: p.videoLink ?? null, durationMs: p.durationMs, bytes: 0, mimeType: '', createdAt: p.createdAt, ...(p.chapters?.length ? { chapters: p.chapters } : {}), ...(p.chapter ? { chapter: p.chapter } : {}) })),
     [list, showIds, me],
   );
-  const takes = (list ?? []).filter((p) => !showIds.has(p.performanceId) && !p.chapter && !p.chapters?.length).filter((p) => filter === 'all' || p.state === filter);
+  /** A search over every list on the page (16 Dec 22:46): the song, the meet, the singers. */
+  const [q, setQ] = useState('');
+  const matches = (...parts: (string | null | undefined)[]) => !q.trim() || parts.some((x) => (x ?? '').toLowerCase().includes(q.trim().toLowerCase()));
+  const takes = (list ?? []).filter((p) => !showIds.has(p.performanceId) && !p.chapter && !p.chapters?.length).filter((p) => filter === 'all' || p.state === filter).filter((p) => matches(p.trackTitle, p.meetTitle, p.with, ...(p.singers ?? []).map((x) => x.displayName)));
   /** Takes ticked for a Delete selected (16 Dec 19:23 — the owner deleted twenty-three one by one): the ticks live in the list as shown, so a take gone or filtered out is unticked. */
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const shownIds = new Set(takes.map((p) => p.performanceId));
@@ -89,7 +93,10 @@ export function Performances() {
       return next;
     });
   const pickAll = (on: boolean) => setPicked(on ? new Set(takes.map((p) => p.performanceId)) : new Set());
-  const songShows = useMemo(() => [...(shows ?? []), ...ownFilms].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [shows, ownFilms]);
+  const songShows = useMemo(() => [...(shows ?? []), ...ownFilms].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [shows, ownFilms]).filter((s) => matches(s.songTitle, s.meetTitle, s.hostName, ...s.singers.map((x) => x.displayName)));
+  /** The meet performances this account may delete (hosted, or its own film), with ticks for a Delete selected (16 Dec 22:46). */
+  const deletableShows = songShows.filter((s) => s.hostUserId === me || (mine.has(s.performanceId) && !showIds.has(s.performanceId)));
+  const showPicks = usePicks(deletableShows.map((s) => s.performanceId));
 
   const share = async (title: string, url: string | null) => {
     if (!url) return toast('No link yet — the host saved this performance without Drive', 'warn');
@@ -188,6 +195,7 @@ export function Performances() {
   return (
     <Page title="Performances">
       <div class="stack">
+        <input class="input" type="search" placeholder="Search performances — song, meet, singer" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} aria-label="Search performances" data-perf-search />
         {saving.length > 0 && (
           <section class="card stack pad-sm">
             <h3 style="margin:0">Saving now</h3>
@@ -196,10 +204,21 @@ export function Performances() {
           </section>
         )}
         <section class="card stack pad-sm" data-section="shows">
-          <div class="row between">
+          <div class="row between wrap" style="gap:8px">
             <h3 style="margin:0">Meet performances</h3>
-            <span class="row" style="gap:8px">
-              {hostedShows.length > 1 && (
+            <span class="row wrap" style="gap:8px">
+              {deletableShows.length > 0 && (
+                <label class="row small" style="gap:6px;cursor:pointer" title="Tick every meet performance of yours">
+                  <input class="pick" type="checkbox" checked={showPicks.all} aria-label="Select all my meet performances" onChange={(e) => showPicks.setAll((e.currentTarget as HTMLInputElement).checked)} />
+                  Select all
+                </label>
+              )}
+              {showPicks.shown.length > 0 && (
+                <button class="btn sm danger" disabled={deleting !== null} data-delete-selected-shows aria-label={`Delete the ${showPicks.shown.length} selected meet performances`} onClick={() => void deleteRows(deletableShows.filter((x) => showPicks.has(x.performanceId)).map((x) => ({ id: x.performanceId, show: showIds.has(x.performanceId) })), showPicks.shown.length === 1 ? `"${deletableShows.find((x) => x.performanceId === showPicks.shown[0])?.songTitle || 'this performance'}"` : 'selected meet performances').then(() => showPicks.clear())}>
+                  <IcTrash size={14} /> Delete selected ({showPicks.shown.length})
+                </button>
+              )}
+              {hostedShows.length > 1 && showPicks.shown.length === 0 && (
                 <button class="btn sm danger" disabled={deleting !== null} aria-label="Delete all the meet performances you hosted" onClick={() => void deleteRows(hostedShows.map((x) => ({ id: x.performanceId, show: true })), 'meet performances you hosted')}>
                   <IcTrash size={14} /> Delete all ({hostedShows.length})
                 </button>
@@ -226,8 +245,10 @@ export function Performances() {
               const url = s.videoLink ?? own?.videoLink ?? s.link ?? own?.link ?? null;
               const marks = s.chapters ?? [];
               const label = s.chapter ? `${s.chapter.eventTitle} ${String(s.chapter.index).padStart(2, '0')} · ${chapterGlyph(s.chapter.kind)} ${s.songTitle}` : s.songTitle || 'Untitled song';
+              const deletable = hosted || (own && !showIds.has(s.performanceId));
               return (
-                <div class="item wide-actions" key={s.performanceId} data-show={s.performanceId} data-film-marks={marks.length} data-film-kinds={marks.map((c) => c.kind).join(",")}>
+                <div class={`item wide-actions${deletable ? ' pickable' : ''}${showPicks.has(s.performanceId) ? ' picked' : ''}`} key={s.performanceId} data-show={s.performanceId} data-picked={showPicks.has(s.performanceId) ? '1' : '0'} data-film-marks={marks.length} data-film-kinds={marks.map((c) => c.kind).join(",")}>
+                  {deletable && <input class="pick" type="checkbox" checked={showPicks.has(s.performanceId)} aria-label={`Select ${label}`} onChange={(e) => showPicks.toggle(s.performanceId, (e.currentTarget as HTMLInputElement).checked)} />}
                   <div class="thumb" style="background:linear-gradient(135deg,#3a1a6a,#7a3aa8)">
                     <IcUsers size={20} />
                   </div>

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeDom } from './helpers/fakeDom.ts';
 
 fakeDom();
-const { pickDelayedFrame, delayedRingSize, pictureHoldMs, VOCAL_LAG_MS } = await import('../src/video/showRecorder.ts');
+const { pickDelayedFrame, delayedRingSize, pictureHoldMs, LAG_HEADROOM_MS, VOCAL_LAG_MS } = await import('../src/video/showRecorder.ts');
 
 describe('the show holds its own cut-out back by the lag in time', () => {
   it('at the full rate: the frame drawn 250 ms ago — eight frames back at 30 a second, as the ring of ticks had it', () => {
@@ -65,5 +65,25 @@ describe('the picture\'s own lateness comes off its hold', () => {
     expect(Math.max(VOCAL_LAG_MS, 180)).toBe(250);
     expect(pictureHoldMs(Math.max(VOCAL_LAG_MS, 180), 180)).toBe(70);
     expect(pictureHoldMs(Math.max(VOCAL_LAG_MS, 420), 420)).toBe(0);
+  });
+});
+
+/**
+ * The lateness grows through a take as the device tires (16 Dec 22:46: 140 → 340 ms over four minutes on the owner's
+ * Mac): the lag set at the count-in leaves it room (LAG_HEADROOM_MS), and the hold shrinks as the lateness grows — the
+ * picture stays in step until the room is used up, then it is simply as late as it is.
+ */
+describe('the lag leaves the lateness room to grow', () => {
+  it('a 140 ms lateness at the count-in: a 340 ms lag, a 200 ms hold; grown to 340, the hold is 0 and the picture still in step', () => {
+    const lag = Math.max(VOCAL_LAG_MS, 140 + LAG_HEADROOM_MS);
+    expect(lag).toBe(340);
+    expect(pictureHoldMs(lag, 140)).toBe(200);
+    expect(pictureHoldMs(lag, 240)).toBe(100);
+    expect(pictureHoldMs(lag, 340)).toBe(0);
+    expect(pictureHoldMs(lag, 400)).toBe(0); // past the room: 60 ms late, no worse
+  });
+  it('no camera: no lateness, the plain lag', () => {
+    expect(Math.max(VOCAL_LAG_MS, 0)).toBe(VOCAL_LAG_MS);
+    expect(pictureHoldMs(VOCAL_LAG_MS, 0)).toBe(VOCAL_LAG_MS);
   });
 });

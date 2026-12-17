@@ -27,6 +27,11 @@ export interface VoxForgeChain {
   pitchNode: AudioWorkletNode | null;
   apply(p: VoxForgeParams): void;
   dispose(): void;
+  /**
+   * One step of the rider by hand (an offline render — audio/remix.ts — steps the rendering every 50 ms of its own time
+   * and calls this, where the live chain's timer would; 16 Dec 22:46). With `manualRider` the timer is never started.
+   */
+  tickRider(dtMs?: number): void;
   /** The rider's current gain in dB (for meters / tests). */
   readonly riderDb: number;
   /** Frames the chain delays the voice by while the pitch stage is neutral. */
@@ -153,7 +158,11 @@ function alignment(ctx: BaseAudioContext, frames: number): DelayNode {
   return d;
 }
 
-export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boolean): VoxForgeChain {
+/**
+ * `manualRider`: the rider is stepped by `tickRider()` instead of a wall-clock timer, and the reverb's impulse is built
+ * at once in `apply` instead of a moment later — an OfflineAudioContext renders faster than any timer (audio/remix.ts).
+ */
+export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boolean, opts: { manualRider?: boolean } = {}): VoxForgeChain {
   const input = ctx.createGain();
   const output = ctx.createGain();
 
@@ -406,7 +415,8 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
   let riderLift = RIDER_MAX_LIFT_DB;
   let riderDb = 0;
   const meterBuf = new Float32Array(riderMeter.fftSize);
-  const riderTimer = setInterval(() => {
+  const tickRider = (dtMs = 50): void => {
+    const scale = Math.max(1, dtMs / 50); // a longer step (an offline render) moves and smooths as the 50 ms timer would over that time
     if (!riderOn) {
       if (riderDb !== 0) {
         riderDb = 0;
@@ -421,10 +431,11 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     if (rms < RIDER_GATE_DB) return; // nothing sung right now: hold the level
     const wanted = Math.max(RIDER_MAX_CUT_DB, Math.min(riderLift, RIDER_TARGET_DB - rms));
     // Up slowly (a phrase, not a syllable), down a little faster, never more than a few dB a second.
-    const step = wanted > riderDb ? 0.35 : 0.6;
+    const step = (wanted > riderDb ? 0.35 : 0.6) * scale;
     riderDb += Math.max(-step, Math.min(step, wanted - riderDb));
-    rider.gain.setTargetAtTime(dB(riderDb), ctx.currentTime, 0.08);
-  }, 50);
+    rider.gain.setTargetAtTime(dB(riderDb), ctx.currentTime, 0.08 * scale);
+  };
+  const riderTimer = opts.manualRider ? undefined : setInterval(tickRider, 50);
 
   let params: VoxForgeParams | null = null;
   function apply(p: VoxForgeParams): void {
@@ -498,9 +509,11 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     if (irKey !== lastIrKey) {
       lastIrKey = irKey;
       clearTimeout(irTimer);
-      irTimer = setTimeout(() => {
-        conv.buffer = makeImpulse(ctx, p.rvDc, p.rvSz);
-      }, 150);
+      if (opts.manualRider) conv.buffer = makeImpulse(ctx, p.rvDc, p.rvSz);
+      else
+        irTimer = setTimeout(() => {
+          conv.buffer = makeImpulse(ctx, p.rvDc, p.rvSz);
+        }, 150);
     }
   }
 
@@ -525,6 +538,7 @@ export function createVoxForgeChain(ctx: BaseAudioContext, workletAvailable: boo
     pitchNode,
     apply,
     dispose,
+    tickRider,
     latencyFrames,
     get riderDb() {
       return riderDb;

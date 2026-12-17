@@ -21,6 +21,7 @@ import { probeDuration } from '../../lib/decode.ts';
 import { downloadBlob, shareOrCopy } from '../../lib/download.ts';
 import { GOOGLE_API_KEY, pickFromDrive } from '../../lib/google.ts';
 import { go, href, safeHref } from '../../lib/nav.ts';
+import { usePicks } from '../../lib/picks.ts';
 import { loadPrefs, pickName, preferredLanguages, songPick, songPrefs } from '../../lib/prefs.ts';
 import type { TrackSummary } from '../../lib/storage/types.ts';
 import { errorText, toast } from '../../lib/toast.ts';
@@ -153,6 +154,28 @@ export function TracksPortal() {
       toast(errorText(e), 'error');
     }
   };
+  /** Ticks on the library for a Delete selected (16 Dec 22:46, lib/picks.ts). */
+  const picks = usePicks(filtered.map((t) => t.trackId));
+  const [removingMany, setRemovingMany] = useState(false);
+  const removePicked = async () => {
+    const rows = filtered.filter((t) => picks.has(t.trackId));
+    if (!rows.length) return;
+    if (!confirm(`Delete ${rows.length === 1 ? `"${rows[0]!.title}"` : `the ${rows.length} selected tracks`}? ${isDrive.value ? 'They move to Drive trash.' : 'This cannot be undone.'}`)) return;
+    setRemovingMany(true);
+    let failed = 0;
+    for (const t of rows) {
+      try {
+        if (published.has(t.trackId)) await unpublishTrack(t.trackId).catch(() => undefined);
+        await withProvider((p) => p.deleteTrack(t.trackId));
+      } catch {
+        failed++;
+      }
+    }
+    picks.clear();
+    setRemovingMany(false);
+    void reload();
+    toast(failed ? `${rows.length - failed} of ${rows.length} tracks deleted — ${failed} could not be` : `${rows.length === 1 ? 'Track' : `${rows.length} tracks`} deleted`, failed ? 'warn' : 'ok', 6000);
+  };
 
   const importFromPicker = async () => {
     const d = driveProvider();
@@ -230,9 +253,23 @@ export function TracksPortal() {
                 </div>
               </Empty>
             )}
+            {filtered.length > 0 && (
+              <div class="row between wrap" style="gap:8px" data-library-tools>
+                <label class="row small" style="gap:6px;cursor:pointer" title="Tick every track shown">
+                  <input class="pick" type="checkbox" checked={picks.all} aria-label="Select all the tracks shown" onChange={(e) => picks.setAll((e.currentTarget as HTMLInputElement).checked)} />
+                  Select all
+                </label>
+                {picks.shown.length > 0 && (
+                  <button class="btn sm danger" disabled={removingMany} data-delete-selected-tracks aria-label={`Delete the ${picks.shown.length} selected tracks`} onClick={() => void removePicked()}>
+                    <IcTrash size={14} /> Delete selected ({picks.shown.length})
+                  </button>
+                )}
+              </div>
+            )}
             <div class="list">
               {filtered.map((t) => (
-                <div class="item" key={t.trackId} data-my-track={t.trackId}>
+                <div class={`item pickable${picks.has(t.trackId) ? ' picked' : ''}`} key={t.trackId} data-my-track={t.trackId} data-picked={picks.has(t.trackId) ? '1' : '0'}>
+                  <input class="pick" type="checkbox" checked={picks.has(t.trackId)} aria-label={`Select ${t.title}`} onChange={(e) => picks.toggle(t.trackId, (e.currentTarget as HTMLInputElement).checked)} />
                   <a class="thumb" href={href(`/studio/sing/${encodeURIComponent(t.trackId)}`)} style="text-decoration:none;color:inherit">
                     {t.title.charAt(0).toUpperCase()}
                   </a>

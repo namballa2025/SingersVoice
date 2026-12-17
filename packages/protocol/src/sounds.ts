@@ -7,7 +7,7 @@
  * kilobytes, stored on the service — another account's Drive cannot be listed, `drive.file` sees only what
  * the app made).
  */
-import { AUDIO_SETTINGS_DEFAULTS, clampParams, EARS_TRACK_GAIN_MAX, EARS_TRACK_GAIN_MIN, MIX_BALANCE_DB_MAX, VOXFORGE_PRESETS, type AudioPluginSettings, type VoxForgePreset } from './audio.ts';
+import { AUDIO_SETTINGS_DEFAULTS, clampParams, EARS_TRACK_GAIN_MAX, EARS_TRACK_GAIN_MIN, MIX_BALANCE_DB_MAX, MIX_BALANCE_DB_MIN, MIX_VOCAL_DB_MAX, VOXFORGE_PRESETS, type AudioPluginSettings, type VoxForgePreset } from './audio.ts';
 
 export const SOUND_SETTINGS_SCHEMA = 'singersvoice.sound-settings.v1';
 /** The file name's tail in the Config folder. */
@@ -88,7 +88,7 @@ export function parseSoundSettings(input: unknown): SoundSettingsFile | null {
     ownerName: typeof o.ownerName === 'string' ? o.ownerName.slice(0, 80) : '',
     createdAt: typeof o.createdAt === 'string' ? o.createdAt : new Date().toISOString(),
     audio,
-    balance: { trackDb: num(b.trackDb, -MIX_BALANCE_DB_MAX, MIX_BALANCE_DB_MAX, 0), vocalDb: num(b.vocalDb, -MIX_BALANCE_DB_MAX, MIX_BALANCE_DB_MAX, 0) },
+    balance: { trackDb: num(b.trackDb, MIX_BALANCE_DB_MIN, MIX_BALANCE_DB_MAX, 0), vocalDb: num(b.vocalDb, MIX_BALANCE_DB_MIN, MIX_VOCAL_DB_MAX, 0) },
   };
 }
 

@@ -22,7 +22,7 @@ migration below says otherwise.
 | Levels reset (16 Dec 06:29; 13:33) | once per settings copy — the mark `levelsV6` IN the sound settings (13:33: a device-local mark was undone by an older Config-folder copy pulled two seconds later): the voice in the ears → 0 dB, the track in the ears → 85 %, the recording's balance → 0 / 0, the chain's in/out gains → 0; the reset copy stamped now; a toast once on a load. The voice in the ears ±12 dB from here on (was ±24). | `state/settings.ts sanitizeAudio`, `migrateApp` |
 | Your voice in your ears (PERFORMER MODE) | 0 dB = about half as loud as the published voice (−15 K-weighted; its own number, untouched on 24 Nov) | `audioSettings.monitorDb` |
 | The track you hear ("Track in your ears" / "Track from the speakers") | 85 % of the performer track level (−1.4 dB; −14.4 LUFS at 0 dB since 15 Dec evening) — 16 Dec: a 1.5 dB stepper, −24…+6 dB (`EARS_TRACK_GAIN_MIN/MAX`), first on the stage's Sound sheet; the ears' own limiter at −1 dBFS behind it | `audioSettings.backingGain` (a plain gain; never touches the recording) |
-| Track / Vocal balance (PUBLISH MODE) | 0 / 0 dB (reset once for everyone on 23 Nov, `mixV4`; **and on 16 Dec, `mixV5`** — set on the stage to hear the music, it had buried the voice in every recording); ±12 dB (was ±30); on the review and in Settings, not on the stage's sheet; labelled "in the recording" / "for the audience" / "in the broadcast" | `appSettings.trackDb / vocalDb` |
+| Track / Vocal balance (PUBLISH MODE) | 0 / 0 dB (reset once for everyone on 23 Nov, `mixV4`; **and on 16 Dec, `mixV5`** — set on the stage to hear the music, it had buried the voice in every recording); track −24…+12 dB, vocal −24…+18 dB (16 Dec 23:04; was ±12; the vocal's figure orange past +12 with the tooltip: the music ducks under it); on the review and in Settings, not on the stage's sheet; labelled "in the recording" / "for the audience" / "in the broadcast" | `appSettings.trackDb / vocalDb` |
 | Tempo / key shift | 1.00× / 0 st (a join sings the show as it was sung) | `audioSettings` |
 | Voice gate | on, amount 0.75 (= 27 dB of range before the compressors; 24 Nov evening: a voice-evidence gate — the room AND the breaths turned down whenever no voice is heard; `audio-modes.md`) | `params.gtOn / gtAmt` |
 | Howl suppressor | always on (no control: a feedback squeal is never wanted); the lab can switch it off (`chain.setHowl`) | `voxforge.ts` 'sv-howl' |
@@ -64,7 +64,7 @@ browser still allows the device; a blocked device is said so on the stage with t
 
 ## Persistence
 
-- localStorage first (`sv.settings.app`, `sv.settings.audio`, `sv.loudness`, …), the Config folder 2.5 s after each
+- localStorage first (`sv.settings.app`, `sv.settings.audio`, `sv.loudness.v2`, …), the Config folder 2.5 s after each
   change (`SingersVoice/Config/app_settings.json`, `audio_plugin_settings.json`), "Save my sound" writes now.
 - At start: localStorage at once; signed in to Drive the Config copy is pulled and the **newer copy wins, file by
   file** (`updatedAt` on both files; `restoreSettingsAtStart`, `pullSettings`); a newer local copy is pushed up.

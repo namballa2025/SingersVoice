@@ -30,7 +30,8 @@ import { go, href } from '../../lib/nav.ts';
 import { isIOS, keepAwake } from '../../lib/platform.ts';
 import { aecOn, monitorOn, onSpeakers, watchOutputs } from '../../lib/listening.ts';
 import { inviteOf, invitePerformance, inviteShow, JoinLayers, joinOfTake, loadInvite, type JoinMaterial } from '../../lib/joins.ts';
-import { shareOrCopy } from '../../lib/download.ts';
+import { decodeAt, renderShowMix, renderVocal, rerecordShow, showTimeline, type RerecordReport } from '../../audio/remix.ts';
+import { downloadBlob, shareOrCopy } from '../../lib/download.ts';
 import { buildManifest, saveTake as persistTake, type TakeResult } from '../../lib/takes.ts';
 import type { LoadedTrack, TrackSummary } from '../../lib/storage/types.ts';
 import { errorText, toast } from '../../lib/toast.ts';
@@ -41,7 +42,7 @@ import { closeCamera, openCameraKeepingMic, openMicWithCamera, releaseMicAfterSo
 import { isPermissionDenied, mediaPermissions, permissionHelp } from '../../lib/permissions.ts';
 import type { CameraNote } from '../../video/framing.ts';
 import { AUTO_RESTART_EVERY_MS, LocalFeed, type FeedHealth } from '../../video/localFeed.ts';
-import { ShowRecorder, VOCAL_ARM_BEFORE_S } from '../../video/showRecorder.ts';
+import { LAG_HEADROOM_MS, ShowRecorder, VOCAL_ARM_BEFORE_S } from '../../video/showRecorder.ts';
 import { TakePlayback } from '../../audio/takePlayback.ts';
 import { StageCompositor } from '../../video/stage.ts';
 import { debugLog } from '../../lib/debugLog.ts';
@@ -416,6 +417,15 @@ export function Sing(props: { id?: string; joinId?: string }) {
       renewHeld.value = false;
     };
   }, [phase]);
+  // The picture's lateness, kept up to date through the take (16 Dec 22:46: it grows as the device tires): only the show's
+  // hold of the picture moves with it, never the sound.
+  useEffect(() => {
+    if (phase !== 'playing' && phase !== 'countdown' && phase !== 'paused') return;
+    const t = setInterval(() => {
+      if (appSettings.peek().cameraOn) show.setPictureBehind(feed.behindMs);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [phase]);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
       if (phase === 'playing' || phase === 'countdown' || phase === 'paused') {
@@ -485,6 +495,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
         : Promise.resolve(engine.ctx.currentTime);
       player.play(t0, 0);
       takeOrigin.current = player.originCtxTime();
+      trimAtStart.current = engine.inputTrimDb.peek(); // the leveller's trim the take began with (the review's re-make of the voice wants it)
       engine.recorder?.annotate({ originCtxTime: takeOrigin.current });
       void recStart;
 
@@ -492,9 +503,9 @@ export function Sing(props: { id?: string; joinId?: string }) {
       // lips the better part of a second behind the voice in the saved show): the show holds my picture back that much
       // less than my voice, and the lag grows to the lateness where it is more, so the lips land on the voice.
       const behindMs = app.cameraOn ? feed.behindMs : 0;
-      show.setLag(behindMs);
+      show.setLag(behindMs ? behindMs + LAG_HEADROOM_MS : 0); // room for the lateness to grow through the take (16 Dec 22:46)
       show.setPictureBehind(behindMs);
-      debugLog.log('show', { lagMs: show.lagMs, pictureBehindMs: show.pictureBehindMs, pictureHoldMs: show.pictureHoldMs, cam: feed.report() });
+      debugLog.log('show', { lagMs: show.lagMs, pictureBehindMs: show.pictureBehindMs, pictureHoldMs: show.pictureHoldMs, mimeType: show.mimeType, cam: feed.report() });
       // The show (my cut-out on the stage, with the mix) records from a second before the kickstart: nothing of the first beat is lost
       // to the recorder starting, and the count-in is not in the file — my voice enters its mix at the kickstart (armVocalAt).
       show.start(engine, t0);
@@ -535,6 +546,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
    * timeline, so this never moves — unlike the player's own origin, which shifts with every cue.
    */
   const takeOrigin = useRef(0);
+  const trimAtStart = useRef<number | null>(null);
   /**
    * Move back or forth in the song. Playing: a cued jump a few frames ahead (seamless), the take
    * following on the track timeline; paused: the paused position moves, the take catches up on resume.
@@ -647,6 +659,9 @@ export function Sing(props: { id?: string; joinId?: string }) {
       let dry: Blob | null = null;
       let captured: PerformanceAudio | undefined;
       let storedTakeId: string | null = null;
+      let silentUntilMs = 0;
+      // What the take was recorded with, for making it again on the review (audio/remix.ts; 16 Dec 22:46).
+      const recorded = { trimDb: trimAtStart.current ?? engine.inputTrimDb.peek(), narrowband: engine.inputBand.peek() === 'phone', silentUntilMs: 0, trackDb: appSettings.peek().trackDb, vocalDb: appSettings.peek().vocalDb, lagMs: show.lagMs, trackHoldMs: show.trackHoldMs };
       if (engine.recorder?.recording) {
         const rec = await engine.recorder.stop();
         sampleRate = rec.sampleRate;
@@ -675,6 +690,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
           pcm.fill(0, 0, Math.min(pcm.length, preFrames));
           vocal = encodeWav([pcm], sampleRate);
         } else vocal = rec.wav;
+        silentUntilMs = Math.max(0, (preFrames / sampleRate) * 1000);
       } else {
         vocal = new Blob([], { type: 'audio/wav' });
       }
@@ -702,7 +718,8 @@ export function Sing(props: { id?: string; joinId?: string }) {
         }
       }
       setHeardShift(heard);
-      setTake({ vocal, video, cutout, dry, ...(captured ? { audio: captured } : {}), storedTakeId, durationMs, vocalOffsetMs: Math.round(vocalOffsetMs), videoOffsetMs: videoOffsetMs === null ? null : Math.round(videoOffsetMs), cutoutOffsetMs, latencyCompMs, sampleRate, startedAtEpochMs: startedEpoch.current });
+      recorded.silentUntilMs = Math.round(silentUntilMs);
+      setTake({ vocal, video, cutout, dry, ...(captured ? { audio: captured } : {}), storedTakeId, durationMs, vocalOffsetMs: Math.round(vocalOffsetMs), videoOffsetMs: videoOffsetMs === null ? null : Math.round(videoOffsetMs), cutoutOffsetMs, latencyCompMs, sampleRate, startedAtEpochMs: startedEpoch.current, recorded });
       setPhase('review');
       debugLog.log('take', { finished: true, durationMs, vocalOffsetMs: Math.round(vocalOffsetMs), latencyCompMs, heardShiftMs: heard, capture: captured ?? null });
       void debugLog.save('take finished');
@@ -1011,6 +1028,27 @@ export function Sing(props: { id?: string; joinId?: string }) {
 
 // ---------------- Review / keep ----------------
 
+/** A video file's length (s) as the browser reads it, or null when it says nothing sure (a MediaRecorder file before its first play). */
+async function videoDurationS(blob: Blob): Promise<number | null> {
+  const el = document.createElement('video');
+  el.preload = 'metadata';
+  el.muted = true;
+  const url = URL.createObjectURL(blob);
+  try {
+    el.src = url;
+    const d = await new Promise<number>((resolve) => {
+      el.onloadedmetadata = () => resolve(el.duration);
+      el.onerror = () => resolve(NaN);
+      setTimeout(() => resolve(NaN), 8000);
+    });
+    return Number.isFinite(d) && d > 0 ? d : null;
+  } finally {
+    el.removeAttribute('src');
+    el.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function Review(props: {
   take: TakeResult;
   loaded: LoadedTrack;
@@ -1027,9 +1065,15 @@ export function Review(props: {
   /** What the microphone heard of the track: the lag found beyond the device's figures (ms), when it was (audio/sync.ts). */
   heardShift?: number | null;
 }) {
-  const { take, loaded } = props;
+  // The take as reviewed: the voice may be re-made from the dry original and the video re-mixed here (audio/remix.ts).
+  const [take, setTakeLocal] = useState<TakeResult>(props.take);
+  const { loaded } = props;
   const heardShift = props.heardShift ?? null;
   const [nudge, setNudge] = useState(0);
+  /** The Sound sheet on the review (16 Dec 22:46): the chain's settings, applied to the take's dry original on Apply. */
+  const [soundOpen, setSoundOpen] = useState(false);
+  const [remaking, setRemaking] = useState<{ label: string; fraction: number } | null>(null);
+  const audio = audioSettings.value;
   const [playing, setPlaying] = useState(false);
   /** Where the review is on the take's timeline (ms), written every frame while it plays: the seek bar and the clock read it. */
   const tMs = useSignal(0);
@@ -1151,12 +1195,23 @@ export function Review(props: {
     if (!take.vocal.size && !take.video) return;
     setSaving({ label: state === 'temp' ? 'Securing take in Temp' : 'Saving performance', fraction: 0.02 });
     try {
-      if (savedId && state === 'kept') {
+      // Changed since the Temp copy went up (the voice re-made, the balance or the alignment moved): saved afresh, the
+      // video's own soundtrack made again first (16 Dec 22:46); otherwise the Temp copy is simply kept.
+      const changed = Boolean(take.remade) || videoStale();
+      if (savedId && state === 'kept' && !changed) {
         await withProvider((p) => p.keepPerformance(savedId));
       } else {
+        let toSave = take;
+        if (state === 'kept' && videoStale()) {
+          const video = await remixVideo();
+          if (video) {
+            toSave = { ...take, video, recorded: take.recorded ? { ...take.recorded, trackDb: appSettings.peek().trackDb, vocalDb: appSettings.peek().vocalDb } : take.recorded, remade: false };
+            setTakeLocal(toSave);
+          }
+        }
         const j = props.join;
         const me = { slot: props.slot, displayName: profile.value?.name || 'You', ...(accountUserId.value ? { userId: accountUserId.value } : {}) };
-        const manifest = await buildManifest(take, loaded.track, {
+        const manifest = await buildManifest(toSave, loaded.track, {
           state,
           mode: props.mode ?? 'offline',
           slot: props.slot,
@@ -1164,9 +1219,12 @@ export function Review(props: {
           performanceId: savedId ?? undefined,
           nudgeMs: nudge,
           // A join: the take has everyone on it — the singers it inherited and me — and remembers what it sang over.
-          ...(j ? { kind: 'show' as const, singers: [...j.layers.map((l) => ({ slot: l.slot, displayName: l.displayName, ...(l.userId ? { userId: l.userId } : {}) })), me], join: joinOfTake(j, take) } : {}),
+          ...(j ? { kind: 'show' as const, singers: [...j.layers.map((l) => ({ slot: l.slot, displayName: l.displayName, ...(l.userId ? { userId: l.userId } : {}) })), me], join: joinOfTake(j, toSave) } : {}),
         });
-        const s = await persistTake(manifest, take, (pr) => setSaving(pr));
+        // The Temp copy carries the old voice and video: it goes before the new files take its place (the same id).
+        if (savedId && changed) await withProvider((p) => p.deletePerformance(savedId)).catch((e) => console.warn('temp copy not removed', e));
+        const remixed = state === 'kept' && toSave !== take;
+        const s = await persistTake(manifest, toSave, (pr) => setSaving({ label: pr.label, fraction: remixed ? 0.9 + pr.fraction * 0.1 : pr.fraction }));
         setSavedId(s.performanceId);
         setSavedLink(s.videoLink ?? s.link ?? null);
         forgetStoredTake(take.storedTakeId); // saved: the copy written while it was sung is no longer needed
@@ -1192,6 +1250,74 @@ export function Review(props: {
       setSaving(null);
     }
   }
+
+  /**
+   * The voice made again from the dry original with the Sound settings as they stand (audio/remix.ts renderVocal): Play
+   * mix plays it from then on; Save keeps it as the take's vocal and re-mixes the video with it.
+   */
+  const remakeVoice = async () => {
+    if (!take.dry || !take.dry.size || remaking) return;
+    stop();
+    setRemaking({ label: 'Re-making the voice', fraction: 0.02 });
+    try {
+      const r = take.recorded;
+      const vocal = await renderVocal(take.dry, {
+        params: audioSettings.peek().params,
+        trimDb: r?.trimDb ?? 0,
+        narrowband: r?.narrowband ?? false,
+        silentUntilS: (r?.silentUntilMs ?? 0) / 1000,
+        onProgress: (fraction, label) => setRemaking({ label, fraction }),
+      });
+      setTakeLocal((t) => ({ ...t, vocal, remade: true }));
+      if (savedState === 'kept') setSavedState('temp'); // what is saved is the old voice: Save again keeps the new one
+      toast('The voice is re-made with these settings — Play mix plays it; Save keeps it and re-mixes the video', 'ok', 7000);
+    } catch (e) {
+      toast(`Could not re-make the voice: ${errorText(e)}`, 'error', 9000);
+    } finally {
+      setRemaking(null);
+    }
+  };
+
+  /** Whether the show video's own soundtrack is stale: the voice re-made, the balance or the alignment moved since it was recorded. */
+  const videoStale = (): boolean => {
+    if (!take.video || !take.video.size) return false;
+    const r = take.recorded;
+    const a = appSettings.peek();
+    return Boolean(take.remade) || nudge !== 0 || (r ? a.trackDb !== r.trackDb || a.vocalDb !== r.vocalDb : false);
+  };
+
+  /**
+   * The show video with its soundtrack made again (audio/remix.ts): the track and the voice through the mix bus at the
+   * Track / Vocal balance and the alignment as they stand, on the video's own timeline, then the picture recorded again
+   * with it — in real time. Only when something changed, and only for a plain take (a tempo or a key shift is left as sung).
+   */
+  const remixVideo = async (): Promise<Blob | null> => {
+    if (!videoStale() || !take.video || take.videoOffsetMs === null) return null;
+    const a = audioSettings.peek();
+    if (a.tempo !== 1 || a.keyShift !== 0) {
+      toast('The video keeps its own sound: a take sung at another tempo or key is not re-mixed (the voice and the balance are saved with the take)', 'warn', 8000);
+      return null;
+    }
+    const progress = (fraction: number, label: string) => setSaving({ label, fraction: Math.min(0.5, fraction * 0.5) });
+    progress(0.02, 'Reading the take');
+    const [backing, vocal] = await Promise.all([loaded.audio ? decodeAt(loaded.audio) : Promise.resolve(null), take.vocal.size ? decodeAt(take.vocal) : Promise.resolve(null)]);
+    const durationS = Math.max(1, (await videoDurationS(take.video)) ?? (take.durationMs - take.videoOffsetMs) / 1000 + 1);
+    const r = take.recorded;
+    const { trackAtS, vocalAtS } = showTimeline({ videoOffsetMs: take.videoOffsetMs, roundTripMs: r ? r.trackHoldMs - r.lagMs : take.latencyCompMs, alignMs });
+    const app = appSettings.peek();
+    const mix = await renderShowMix({ backing, trackId: props.join ? undefined : loaded.track.trackId, vocal, durationS, trackAtS, vocalAtS, trackDb: app.trackDb, vocalDb: app.vocalDb, onProgress: progress });
+    let picture: RerecordReport | null = null;
+    const video = await rerecordShow(take.video, { mix, onProgress: (fraction, label) => setSaving({ label, fraction: 0.5 + fraction * 0.4 }), report: (r) => (picture = r) });
+    debugLog.log('remix', { durationS, trackAtS, vocalAtS, trackDb: app.trackDb, vocalDb: app.vocalDb, nudge, remade: Boolean(take.remade), bytes: video.size, mimeType: video.type, picture });
+    return video;
+  };
+
+  /** The file to keep on this device: the show video (the mix as its sound), else the vocal alone (WAV). */
+  const downloadTake = () => {
+    const base = `${loaded.track.title} ${new Date(take.startedAtEpochMs || Date.now()).toISOString().slice(0, 16).replace(/[:T]/g, '-')}`;
+    if (take.video && take.video.size > 0) downloadBlob(take.video, `${base} show.${take.video.type.includes('mp4') ? 'mp4' : 'webm'}`);
+    else if (take.vocal.size) downloadBlob(take.vocal, `${base} vocal.wav`);
+  };
 
   /** Open this take for others to sing over (kept, shared, on record) and hand out the link. */
   const invite = async () => {
@@ -1269,8 +1395,8 @@ export function Review(props: {
           </div>
         </div>
         <div class="grid-2">
-          <button class="btn accent lg" disabled={saving !== null || savedState === 'kept'} onClick={() => void saveTake('kept')} data-save-take>
-            {savedState === 'kept' ? 'Saved' : 'Save'}
+          <button class="btn accent lg" disabled={saving !== null || remaking !== null || savedState === 'kept'} onClick={() => void saveTake('kept')} data-save-take title={videoStale() ? 'The video is re-mixed with the voice, balance and alignment as they stand (as long as the song)' : undefined}>
+            {savedState === 'kept' ? 'Saved' : videoStale() ? 'Save (re-mix the video)' : 'Save'}
           </button>
           {savedState !== 'kept' && (
             <button class="btn danger lg" disabled={saving !== null} onClick={() => void discard()} data-discard-take>
@@ -1278,11 +1404,40 @@ export function Review(props: {
             </button>
           )}
         </div>
-        {take.video && take.video.size > 0 && (
-          <button class="btn" disabled={saving !== null} onClick={() => (stop(), setClipping(true))} data-post-clip>
-            <IcShare /> Post a clip
-          </button>
-        )}
+        <div class="row wrap" style="gap:8px">
+          {take.video && take.video.size > 0 && (
+            <button class="btn" disabled={saving !== null} onClick={() => (stop(), setClipping(true))} data-post-clip>
+              <IcShare /> Post a clip
+            </button>
+          )}
+          {/* The file to keep on this device (16 Dec 22:46): the show video, or the vocal alone when there is no picture. */}
+          {(take.video?.size || take.vocal.size) > 0 && (
+            <button class="btn" onClick={downloadTake} data-download-take title={take.video?.size ? 'The show video, as saved' : 'The vocal as recorded (WAV)'}>
+              <IcDownload /> Download {take.video?.size ? 'video' : 'vocal'}
+            </button>
+          )}
+          {/* The Sound settings applied to the take after the fact (16 Dec 22:46): the voice made again from the dry original. */}
+          {take.dry && take.dry.size > 0 && (
+            <button class="btn" disabled={saving !== null || remaking !== null} onClick={() => (stop(), setSoundOpen(true))} data-review-sound title="Change the sound of your voice on this take and apply it">
+              <IcSliders /> Sound
+            </button>
+          )}
+          {take.remade && <span class="chip ok" data-voice-remade>voice re-made — Save keeps it</span>}
+        </div>
+        {remaking && <Progress fraction={remaking.fraction} label={remaking.label} />}
+        <Sheet open={soundOpen} onClose={() => setSoundOpen(false)} title="Sound — this take">
+          <div class="stack">
+            <div class="small muted">
+              Your voice can be made again from the dry recording with these settings — the same chain as on the stage, the whole take at once. Apply, then Play mix to hear it. Save keeps the re-made voice and re-mixes the video with it (that takes as long as the song; keep this page in view).
+            </div>
+            <PresetChips value={audio} onChange={updateAudio} />
+            <FxPanel value={audio} onChange={updateAudio} />
+            {remaking && <Progress fraction={remaking.fraction} label={remaking.label} />}
+            <button class="btn accent" disabled={remaking !== null} onClick={() => void remakeVoice()} data-remake-voice>
+              {remaking ? 'Re-making the voice…' : 'Apply to this take'}
+            </button>
+          </div>
+        </Sheet>
         <Sheet open={clipping} onClose={() => setClipping(false)} title={`Post a clip — ${loaded.track.title}`}>
           {clipping && take.video && <ClipSheet source={{ video: take.video, durationMs: take.durationMs, title: loaded.track.title, performanceId: savedId, singers: props.join ? [...props.join.layers.map((l) => l.displayName), profile.value?.name || 'You'] : [profile.value?.name || 'You'], link: savedLink }} onClose={() => setClipping(false)} />}
         </Sheet>

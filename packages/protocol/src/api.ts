@@ -401,6 +401,8 @@ export interface Routes {
   'GET /publishing/jobs': { res: { jobs: PublishJob[] } };
   'POST /publishing/jobs': { req: PublishJobRequest; res: { job: PublishJob } };
   'POST /publishing/jobs/:id/stop': { res: { job: PublishJob } };
+  /** A finished job out of the history (16 Dec 22:46); 409 `job_on_air` while it broadcasts. */
+  'DELETE /publishing/jobs/:id': { res: { deleted: true } };
   /** The publisher's browser delivers one MPEG-TS segment (raw body, `?seq=&dur=` ms); the service keeps it for the portal and forwards it to YouTube. */
   'PUT /publishing/jobs/:id/live/:name': { res: { job: PublishJob; youtube: { status: number } | null } };
   /** Public: whether the show is on and where its HLS playlist is (`/watch/:id/live.m3u8`, segments at `/watch/:id/live/<name>`). */

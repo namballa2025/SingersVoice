@@ -11,11 +11,13 @@ function sine(hz: number, dbfs: number, seconds: number, rate: number): Float32A
 }
 
 describe('loudness (BS.1770)', () => {
-  it('reads a 1 kHz sine at −20 dBFS as −23 LUFS (mono) and −20 LUFS (the same in both channels)', () => {
+  it('reads a 1 kHz sine at −20 dBFS as −20 LUFS — mono (heard in both ears, as the graph plays it: 16 Dec 22:46) and the same in both channels alike', () => {
     const s = sine(1000, -20, 5, 48000);
-    expect(measureLoudness([s], 48000).lufs).toBeCloseTo(-23.0, 0);
-    expect(Math.abs(measureLoudness([s], 48000).lufs + 23.0)).toBeLessThan(0.3);
+    // BS.1770 reads a lone channel as −23; a mono track is played L = R, and that is what is normalised: −20, like the stereo pair.
+    expect(measureLoudness([s], 48000).lufs).toBeCloseTo(-20.0, 0);
+    expect(Math.abs(measureLoudness([s], 48000).lufs + 20.0)).toBeLessThan(0.3);
     expect(Math.abs(measureLoudness([s, s], 48000).lufs + 20.0)).toBeLessThan(0.3);
+    expect(Math.abs(measureLoudness([s, s], 48000).lufs - measureLoudness([s], 48000).lufs)).toBeLessThan(0.05);
     expect(measureLoudness([s], 48000).peakDb).toBeCloseTo(-20, 1);
   });
 
@@ -39,7 +41,7 @@ describe('loudness (BS.1770)', () => {
     both.set(loud, 0);
     both.set(quiet, loud.length);
     const l = measureLoudness([both], 48000).lufs;
-    expect(Math.abs(l + 23.0)).toBeLessThan(0.5);
+    expect(Math.abs(l + 20.0)).toBeLessThan(0.5); // (mono heard in both ears: −20, see above)
     // Without the relative gate the mean would sit about 3 dB lower.
   });
 

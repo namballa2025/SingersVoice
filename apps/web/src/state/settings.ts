@@ -5,7 +5,7 @@
  */
 import { effect, signal } from '@preact/signals';
 import { applyPreset, AUDIO_SETTINGS_DEFAULTS, CONFIG_FILES, clampParams, EARS_TRACK_GAIN_MAX, EARS_TRACK_GAIN_MIN, TV_LOOKS, VOXFORGE_PRESETS, type AudioPluginSettings, type TvLook } from '@singersvoice/protocol';
-import { MIX_BALANCE_MAX, MIX_BALANCE_MIN, MIX_TRACK_DEFAULT_DB, MIX_VOCAL_DEFAULT_DB } from '../audio/gain.ts';
+import { balanceMax, MIX_BALANCE_MIN, MIX_TRACK_DEFAULT_DB, MIX_VOCAL_DEFAULT_DB } from '../audio/gain.ts';
 import { FRAMINGS, PICTURES, type Framing, type Picture } from '../video/framing.ts';
 import { provider } from './session.ts';
 
@@ -198,7 +198,7 @@ function migrateApp(v: AppSettings): AppSettings {
   if (!Number.isFinite(Number(v.trackDb))) v = { ...v, trackDb: MIX_TRACK_DEFAULT_DB };
   if (!Number.isFinite(Number(v.vocalDb))) v = { ...v, vocalDb: MIX_VOCAL_DEFAULT_DB };
   // …and within the controls' reach (±12 since 16 Dec), wherever the save came from.
-  v = { ...v, trackDb: Math.max(MIX_BALANCE_MIN, Math.min(MIX_BALANCE_MAX, v.trackDb)), vocalDb: Math.max(MIX_BALANCE_MIN, Math.min(MIX_BALANCE_MAX, v.vocalDb)) };
+  v = { ...v, trackDb: Math.max(MIX_BALANCE_MIN, Math.min(balanceMax('trackDb'), v.trackDb)), vocalDb: Math.max(MIX_BALANCE_MIN, Math.min(balanceMax('vocalDb'), v.vocalDb)) };
   if (!TV_LOOKS.includes(v.tvLook)) v = { ...v, tvLook: 'both' };
   if (!Array.isArray(v.hiddenBackgrounds) || v.hiddenBackgrounds.some((x) => typeof x !== 'string')) v = { ...v, hiddenBackgrounds: [] };
   if (typeof v.socialOffer !== 'boolean') v = { ...v, socialOffer: true };

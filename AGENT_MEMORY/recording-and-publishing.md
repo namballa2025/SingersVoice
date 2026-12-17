@@ -25,6 +25,13 @@ hears is PERFORMER MODE; every saved or sent output is PUBLISH MODE through the 
   Performances page, with its own confirmation, never from the review — and from 16 Dec 19:23 a tick on every take with
   Delete selected (N), beside Delete all). The Performances page says Saved (was Kept)
   and plays saved takes through the bus too; a meet's film plays as a video.
+- The review from 16 Dec 23:04 — **Sound** (when the take has its dry original): the stage's presets and filters in a
+  sheet, **Apply to this take** re-renders the dry through the chain offline (`audio/remix.ts`) and the review plays
+  the re-made voice; the balance's Vocal goes to +18 (orange past +12); **Save (re-mix the video)** when the voice was
+  re-made or the balance / nudge differ from the recording's: the show's soundtrack is mixed offline and the picture
+  re-recorded with it in real time (a 4-minute song: 4 minutes; the Save button is busy meanwhile), the earlier Temp
+  copy replaced. **Download** — the show's video (`<title> <date> show.mp4|webm`), else the vocal (.wav). A meet's
+  film has Download the film on its switch (`MeetRoom.tsx`).
 - Cancel (24 Nov evening): before Start the stage has Cancel (back to the track list / the performances for a join) and a
   Home button; during a take Cancel (the Home icon, with a confirmation) stops the song, the recorder and the show,
   throws the take away — nothing saved, no review — and returns to the stage as before Start (the camera stays on).
@@ -92,6 +99,9 @@ hears is PERFORMER MODE; every saved or sent output is PUBLISH MODE through the 
   full or reach the browser. The broadcast audio is the same PUBLISH MODE bus (`broadcast/publisherBus.ts`,
   Worker-based encoders). YouTube normalises playback to −14 LUFS: the balance, not the absolute level, is what
   the viewer gets.
+- The History tab (16 Dec 23:04): a tick on every finished job, Select all, a date range with "Select these dates",
+  Delete selected (`DELETE /publishing/jobs/:id` — refused with 409 `job_on_air` for a job that is requested, starting,
+  live or stopping; the owner's own jobs only, 403 without publishing).
 
 ## Roles and plans
 

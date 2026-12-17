@@ -1,5 +1,6 @@
 /**
- * PUBLISH MODE's two controls — Track volume and Vocal volume, up and down in 1.5 dB steps over ±30 dB: the balance
+ * PUBLISH MODE's two controls — Track volume and Vocal volume, up and down in 1.5 dB steps (the track −24…+12, the
+ * vocal −24…+18; audio/gain.ts): the balance
  * this device mixes at — what a singer's device records and relays to the audience, what the publisher's show view
  * broadcasts. They start at 0 / 0 (audio/gain.ts: the mix itself has the voice in front of the music); Default
  * brings them back there. Kept on the device (app settings) and in the Config folder until changed. The singer's
@@ -8,7 +9,7 @@
  * they are set to.
  */
 import { EARS_TRACK_GAIN_MAX, EARS_TRACK_GAIN_MIN } from '@singersvoice/protocol';
-import { MIX_BALANCE_MAX, MIX_BALANCE_MIN, MIX_STEP_DB, MIX_TRACK_DEFAULT_DB, MIX_VOCAL_DEFAULT_DB } from '../audio/gain.ts';
+import { balanceMax, MIX_BALANCE_MIN, MIX_STEP_DB, MIX_TRACK_DEFAULT_DB, MIX_VOCAL_DEFAULT_DB } from '../audio/gain.ts';
 import type { AudioEngine } from '../audio/engine.ts';
 import { monitorOn, onSpeakers, outputGuess, setEchoCancel, setOutput, speakersHeard } from '../lib/listening.ts';
 import { appSettings, audioSettings, EARS_DB_MAX, EARS_DB_MIN, updateApp, updateAudio } from '../state/settings.ts';
@@ -21,7 +22,9 @@ export const dbNote = (db: number): string => {
   const pct = Math.round((Math.pow(10, db / 20) - 1) * 100);
   return pct === 0 ? 'as mixed' : `${pct > 0 ? '+' : ''}${pct} %`;
 };
-const clamp = (db: number): number => Math.round(Math.max(MIX_BALANCE_MIN, Math.min(MIX_BALANCE_MAX, db)) * 10) / 10;
+const clamp = (key: 'trackDb' | 'vocalDb', db: number): number => Math.round(Math.max(MIX_BALANCE_MIN, Math.min(balanceMax(key), db)) * 10) / 10;
+/** What a vocal past +12 means to the ear (16 Dec 22:46): the music pressed down under it. */
+const vocalNote = (db: number): string => (db > 12 ? ' — past +12 the voice cannot get louder than the ceiling: the music is pressed down under it on every phrase' : '');
 
 /**
  * `what` names what the balance shapes, in the labels — "in the recording" on a Studio review and in Settings, "for the
@@ -32,7 +35,7 @@ const clamp = (db: number): number => Math.round(Math.max(MIX_BALANCE_MIN, Math.
 export function MixBalance(props: { compact?: boolean; what?: string }) {
   const app = appSettings.value;
   const what = props.what ?? 'in the recording';
-  const step = (key: 'trackDb' | 'vocalDb', delta: number) => updateApp({ [key]: clamp(app[key] + delta) });
+  const step = (key: 'trackDb' | 'vocalDb', delta: number) => updateApp({ [key]: clamp(key, app[key] + delta) });
   const atDefault = app.trackDb === MIX_TRACK_DEFAULT_DB && app.vocalDb === MIX_VOCAL_DEFAULT_DB;
   const control = (key: 'trackDb' | 'vocalDb', label: string) => (
     <div class="mixctl" data-mix={key} data-db={app[key]}>
@@ -40,10 +43,10 @@ export function MixBalance(props: { compact?: boolean; what?: string }) {
       <button class="btn icon sm" aria-label={`${label} down`} title={`${label} down ${MIX_STEP_DB} dB`} disabled={app[key] <= MIX_BALANCE_MIN} onClick={() => step(key, -MIX_STEP_DB)}>
         −
       </button>
-      <span class="mono small" style="min-width:6.5ch;text-align:center" title={dbNote(app[key])}>
+      <span class={`mono small${key === 'vocalDb' && app[key] > 12 ? ' warn' : ''}`} style="min-width:6.5ch;text-align:center" title={dbNote(app[key]) + (key === 'vocalDb' ? vocalNote(app[key]) : '')}>
         {fmt(app[key])}
       </span>
-      <button class="btn icon sm" aria-label={`${label} up`} title={`${label} up ${MIX_STEP_DB} dB`} disabled={app[key] >= MIX_BALANCE_MAX} onClick={() => step(key, MIX_STEP_DB)}>
+      <button class="btn icon sm" aria-label={`${label} up`} title={`${label} up ${MIX_STEP_DB} dB (to ${fmt(balanceMax(key))})${key === 'vocalDb' ? vocalNote(app[key] + MIX_STEP_DB) : ''}`} disabled={app[key] >= balanceMax(key)} onClick={() => step(key, MIX_STEP_DB)}>
         +
       </button>
     </div>

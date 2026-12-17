@@ -335,6 +335,15 @@ file (frame by frame, through the Performances player):
 - **The review's timeline** (24 Nov): Forward 10 s while playing (the position jumps ahead and plays on), Back 10 s,
   Pause holds the position and offers Play mix, the bar seeks the paused take anywhere, Play mix goes on from there;
   *Discard* beside *Save* while the take is only in Temp, gone once it is saved (the button then says Saved).
+- **The re-mix after the take** (section 4b, 16 Dec 22:46; `audio/remix.ts`): the review's original video is saved
+  aside (`take-original.webm`); the review offers *Sound* (the take has its dry original) and *Download*; another
+  preset is chosen in the Sound sheet and *Apply to this take* re-makes the voice offline (the chip says so; Play mix
+  plays it); the Vocal is stepped up once and *Save* says it re-mixes the video; after the save the re-mixed file is
+  measured against the original — the same length within a second, the soundtrack in the same place (1-s windows
+  every 8 s cross-correlated over ±150 ms: the median lag within 40 ms, a frame), the picture's presented frames
+  within 40 ms of the sound on average through the re-recording (the session log's `remix` line, `picture`), the
+  file's loudness and the voice-over-music checks as for any saved take. The sound of a mono track plays in both
+  ears and is normalised as heard (`loudness.test.ts`; the pitch worklet's extra output channels carry channel 0).
 - **The track's speed in the file**: two 5-second stretches of the saved file, 22 s apart, are located in the song by
   its sweep (`audio-measure.mjs` `locate`): the distance between them on the song's clock is 22 s within 15 ms
   (measured: 0.1 ms) — no drift, no slowing, no speeding.

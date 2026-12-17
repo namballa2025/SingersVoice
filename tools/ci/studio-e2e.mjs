@@ -541,9 +541,64 @@ try {
   check(resumed > 20800 && resumed < 23500, `Play mix goes on from there (${(resumed / 1000).toFixed(1)} s after 1.5 s)`);
   await review.locator('[data-review-play]').click();
   check((await review.locator('[data-discard-take]').count()) === 1, 'Discard is offered beside Save while the take is only in Temp');
-  await review.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.locator('[data-review][data-saved-state="kept"]').waitFor({ timeout: 60000 });
-  check((await review.locator('[data-discard-take]').count()) === 0 && /Saved/.test(await review.locator('[data-save-take]').innerText()), 'once saved, Discard is gone (a saved performance is never thrown away from here) and the button says Saved');
+  // ---- 4b. The take made again after it was sung (16 Dec 22:46): the Sound sheet on the review re-makes the voice from the
+  // dry original with the settings as they stand; the balance moved; Save re-mixes the video with the voice, the balance and
+  // the alignment as they stand — the picture untouched, the soundtrack in the same place to the frame (checked below). ----
+  const originalFile = path.join(out, 'take-original.webm');
+  {
+    const b64 = await page.evaluate(async () => {
+      const v = document.querySelector('[data-review] video');
+      const blob = await (await fetch(v.src)).blob();
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return { type: blob.type, data: btoa(bin) };
+    });
+    writeFileSync(originalFile, Buffer.from(b64.data, 'base64'));
+    check((await review.locator('[data-review-sound]').count()) === 1 && (await review.locator('[data-download-take]').count()) === 1, 'the review offers Sound (the take has its dry original) and Download');
+    await review.locator('[data-review-sound]').click();
+    await page.locator('[data-remake-voice]').waitFor({ timeout: 5000 });
+    // Another preset: the chain's settings change; Apply renders the dry original through the chain, offline.
+    const presets = page.locator('.sheet [role="listbox"][aria-label="Voice preset"] button');
+    const nPresets = await presets.count();
+    const wasOn = await page.locator('.sheet [role="listbox"][aria-label="Voice preset"] button.on').getAttribute('title').catch(() => '');
+    for (let i = 0; i < nPresets; i++) {
+      if ((await presets.nth(i).getAttribute('aria-selected')) !== 'true') {
+        await presets.nth(i).click();
+        break;
+      }
+    }
+    check(nPresets > 1 && (await page.locator('.sheet [role="listbox"][aria-label="Voice preset"] button.on').getAttribute('title')) !== wasOn, `another preset chosen on the review (${nPresets} on offer)`);
+    const t0 = Date.now();
+    await page.locator('[data-remake-voice]').click();
+    await page.locator('[data-voice-remade]').waitFor({ timeout: 120000 });
+    check(true, `Apply re-made the voice from the dry original in ${((Date.now() - t0) / 1000).toFixed(1)} s (a ${SONG_S} s take; the rider stepped offline)`);
+    await page.keyboard.press('Escape');
+    await wait(300);
+    // The re-made voice plays: Play mix, from the top, is heard (the mix's own levels say so).
+    await page.evaluate(() => {
+      const r = document.querySelector('[data-review-timeline] input[type=range]');
+      r.value = String(2000);
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+      r.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await review.locator('[data-review-play]').click();
+    await wait(2500);
+    check(/Pause/.test(await review.locator('[data-review-play]').innerText()), 'Play mix plays the re-made voice');
+    await review.locator('[data-review-play]').click();
+    // The Vocal up a step on the review: Save re-mixes the video with it (the button says so).
+    await review.locator('[data-mix="vocalDb"] button[aria-label="Vocal in the recording up"]').click();
+    check(/re-mix/.test(await review.locator('[data-save-take]').innerText()), `Save says it re-mixes the video (the voice re-made, the Vocal at ${await review.locator('[data-mix="vocalDb"]').getAttribute('data-db')} dB)`);
+  }
+  const tSave = Date.now();
+  await review.getByRole('button', { name: /^Save/ }).click();
+  await page.locator('[data-review][data-saved-state="kept"]').waitFor({ timeout: 240000 });
+  check((await review.locator('[data-discard-take]').count()) === 0 && /Saved/.test(await review.locator('[data-save-take]').innerText()), `once saved, Discard is gone (a saved performance is never thrown away from here) and the button says Saved (the save with the re-mix took ${((Date.now() - tSave) / 1000).toFixed(0)} s)`);
+  // The session log's `remix` line, read now — the page's log starts afresh at the next navigation (the Performances page
+  // below): how the picture kept to the sound while it was re-recorded (remix.ts: the presented frames' time against the
+  // sound's; the picture's rate nudged on the difference). Checked with the file in §4b.
+  const remixLine = await page.evaluate(() => (window.__svDebugLog.text().split('\n').filter((l) => /\] remix: /.test(l)).pop() ?? '').replace(/^.*?\] remix: /, ''));
+  await review.locator('[data-mix="vocalDb"] button[aria-label="Vocal in the recording down"]').click(); // the balance back where it was
 
   // ---- 5a. The take's files (15 Dec): the dry original beside the vocal, 24-bit; the capture record in the manifest; the copy written while singing gone ----
   {
@@ -630,6 +685,51 @@ try {
     });
     const takeFile = path.join(out, `take.${/mp4/.test(b64.type) ? 'mp4' : 'webm'}`);
     writeFileSync(takeFile, Buffer.from(b64.data, 'base64'));
+    // The re-mixed file against the original (16 Dec 22:46): the same length, the picture the same (its head widths are
+    // measured above), and the soundtrack in the same place — the two files' sound lines up at zero lag (the music is in
+    // both; cross-correlation over the whole, 48 kHz mono) within a video frame.
+    {
+      const { decodeToPcm } = await import('./audio-measure.mjs');
+      const a = decodeToPcm(originalFile, 48000);
+      const b = decodeToPcm(takeFile, 48000);
+      const probe = (f) => Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], { encoding: 'utf8' }).stdout.trim());
+      const da = probe(originalFile);
+      const db = probe(takeFile);
+      check(Number.isFinite(da) && Number.isFinite(db) && Math.abs(da - db) < 1.0, `the re-mixed file is the original's length (${db.toFixed(2)} s against ${da.toFixed(2)} s)`);
+      // Correlate 1 s windows every 8 s over ±150 ms; the lag that wins most windows is the offset.
+      const n = Math.min(a.length, b.length);
+      const win = 48000;
+      const maxLag = Math.round(0.15 * 48000);
+      const lags = [];
+      // The windows sit in the sung phrases (3.5, 15.5, 27.5 s): the voice's own transients are in both files at the same
+      // moments (the re-made voice is the same singing through another preset); the music alone in a break correlates
+      // at every 16th note (127 ms at this song's tempo) and says nothing.
+      for (const startS of [3.5, 15.5, 27.5]) {
+        const start = Math.round(startS * 48000);
+        if (start + win + maxLag >= n || start - maxLag < 0) continue;
+        let best = 0;
+        let bestLag = 0;
+        for (let lag = -maxLag; lag <= maxLag; lag += 24) {
+          let sum = 0;
+          for (let i = 0; i < win; i += 4) sum += a[start + i] * b[start + i + lag];
+          if (sum > best) {
+            best = sum;
+            bestLag = lag;
+          }
+        }
+        lags.push(bestLag);
+      }
+      const med = median(lags.map((l) => (l * 1000) / 48000));
+      check(lags.length >= 2 && Math.abs(med) <= 40, `the re-mixed soundtrack sits where the original's did: ${med.toFixed(0)} ms off across ${lags.length} windows (${lags.map((l) => Math.round((l * 1000) / 48000)).join(', ')} ms; within a frame)`);
+      let picture = null;
+      try {
+        picture = JSON.parse(remixLine).picture;
+      } catch {
+        /* no line */
+      }
+      console.log(`info the re-recording's picture against its sound: ${JSON.stringify(picture)}`);
+      check(picture && picture.frames > 30 && Math.abs(picture.frameMeanMs) <= 40, `the re-recorded picture kept to the sound: the presented frames ${picture?.frameMeanMs} ms off on average over ${picture?.frames} frames (worst ${picture?.frameWorstMs}, ${picture?.seeks} seeks; the sound from ${picture?.fromMs} ms in)`);
+    }
     // The saved file's sound, measured as broadcast measures it (ffmpeg's EBU R128): the whole at a record's loudness, the
     // sung phrases (1–7 s and 13–19 s of the fake microphone's loop, from Start) well over the breaks between them — the
     // voice in front of the music — and no sample near full scale (mixBus.ts MIX_TARGETS; the 22 Nov recording sat at

@@ -35,7 +35,7 @@ import { AUTO_RESTART_EVERY_MS, LocalFeed, type FeedHealth } from '../../video/l
 import { MeetRecorder, stageSound } from '../../video/meetRecorder.ts';
 import { PerformerMesh, type LinkHealth, type PeerState } from '../../video/peers.ts';
 import type { SegmenterMode } from '../../video/segmenter.ts';
-import { ShowRecorder } from '../../video/showRecorder.ts';
+import { LAG_HEADROOM_MS, ShowRecorder } from '../../video/showRecorder.ts';
 import { StageCompositor, wantedSingerWidth, type StagePerformer } from '../../video/stage.ts';
 import { registerMeetFilm } from './meetFilm.ts';
 import type { MeetSession } from './meetSession.ts';
@@ -411,6 +411,14 @@ export function useRoomStage(session: MeetSession, meet: Meet, you: Participant,
   // what the audience hears never breaks off at a song's start: a torn-down bus used to leave them a
   // silence of a count-in and a restart.
   const songRunning = meet.state === 'countdown' || (meet.state === 'live' && !opts.paused);
+  // The picture's lateness, kept up to date through the song (16 Dec 22:46): only the film's hold of the picture moves with it.
+  useEffect(() => {
+    if (!songRunning) return;
+    const t = setInterval(() => {
+      if (camera.on.peek()) show.setPictureBehind(feed.behindMs);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [songRunning, show, feed, camera]);
   const host = you.userId === meet.hostUserId;
   // Talk-back between songs and while paused: the others' voices play here — and echo cancellation keeps them out of this
   // microphone (engine.setTalkback) — Solo foldback from the count-in to the end of the song.
@@ -478,10 +486,10 @@ export function useRoomStage(session: MeetSession, meet: Meet, you: Participant,
       // My picture is late by itself (the camera, the cut-out's model: feed.behindMs): the lag is at least that, and the
       // show holds my picture back the lag less it, so my lips land on my voice in the film and for the others (16 Dec 19:23).
       const behindMs = camera.on.peek() ? feed.behindMs : 0;
-      const plan = alignPlan(engine.roundTripMs, arrivals, Math.max(LAG_MIN_MS, behindMs));
+      const plan = alignPlan(engine.roundTripMs, arrivals, Math.max(LAG_MIN_MS, behindMs ? behindMs + LAG_HEADROOM_MS : 0)); // room for the lateness to grow through the song (16 Dec 22:46)
       show.setLag(plan.lagMs);
       show.setPictureBehind(behindMs);
-      debugLog.log('show', { lagMs: show.lagMs, pictureBehindMs: show.pictureBehindMs, pictureHoldMs: show.pictureHoldMs, cam: feed.report() });
+      debugLog.log('show', { lagMs: show.lagMs, pictureBehindMs: show.pictureBehindMs, pictureHoldMs: show.pictureHoldMs, mimeType: show.mimeType, cam: feed.report() });
       for (const [id, ms] of Object.entries(plan.delays)) mesh.setPlayoutDelay(id, ms);
       alignRef.current = plan;
       setAlignment({ plan, arrivals, line: alignLine(plan, nameOf) });

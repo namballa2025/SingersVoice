@@ -871,3 +871,67 @@ autozooms make more sense when more than 1 performer from perspective of PUBLISH
 
 **Not verified here**: the owner's camera and Mac (which of the two slow things it is — the next log's `cam` and
 `given` say); the lip-sync of the next saved show (measure it: the voice's onsets against the lips); the iPhone.
+
+## 16 Dec 2026, 22:46 / 23:04: Trial 16 (trial_f0b7a3ca86a1_2026-12-16_22-46-18) — the re-mix after the take, the vocal past +12, the picture's slide
+
+The owner (23:04): a Download button on the review after an offline take, in a live meet and on the "post recording"
+screen; "why is the Vocal max limited to 12 db? does it hurt or sound bad if more than that?" — an option to go past it
+and save it from the review; the VoxForge sound (the presets and the filters) to be changeable AFTER the song and saved
+with the take; an occasional "the app had something messed up, restart" message; ticks to delete several meets; a
+delete of the publishing history by dates; a housekeeping pass over every screen.
+
+**The log** (the Studio take 235 s, then a meet song):
+- The camera is FINE: `given {1440×1080, frameRate 30}`, `camFps` 19–25 through the take. The cut-out pipeline is
+  not: its `fps` slides 11.9 → 9.3 → 8.4 → 6.8 → 5.2 → 4.7 over four minutes while `pipeMs`/`workMs` grow 91 → 106 →
+  126 → 144 → 200 → 296 ms; `modelMs` reads 1–2 ms the whole way — so the model's measure (asked → answered) does not
+  hold the real time; the time is in the worker's own work around it (the frame's `createImageBitmap`, three canvas
+  read-backs a frame — the mask, the probe, the luma — and the two `transferToImageBitmap`s), and it GROWS over a take,
+  which reads as the machine warming up: the Intel Mac's GPU/CPU throttling under the show's VP9 encoding (software) +
+  the cut-out's. `behindMs` 141 at the count-in → 340 by the end: the picture's lateness was taken off the hold ONCE,
+  at the count-in, so the sync drifted late through the take — 200 ms by its end.
+- The meet song: `show {lagMs 412, pictureBehindMs 412, pictureHoldMs 0}` — the lag grown to the lateness, the hold 0.
+- One xrun ("1 dropout, about 3 ms"); the mix's `me` −8…−12 dBFS when sung — the voice as before.
+
+**Done**:
+- The hold FOLLOWS the lateness through the take (`Sing.tsx`: a 1-s interval → `show.setPictureBehind(feed.behindMs)`
+  while playing / counting in / paused; `showRecorder.ts` no longer refuses it while recording; `DelayedCanvas` sizes its
+  ring by the lag, so the hold can move live), and the count-in's lag carries 200 ms of headroom over the lateness then
+  (`LAG_HEADROOM_MS`, `show.setLag(behind + 200)`) so the hold has room to shrink as the pipeline slows — a picture
+  later than lag + headroom still slides, and the log's `show` line says by how much (the next trial). A meet the same
+  (`roomStage.ts`: `alignPlan(…, behind + LAG_HEADROOM_MS)` at the count-in, `setPictureBehind` every second through
+  the song — the film's hold alone moves; the others' playout delays stay as planned).
+- The cut-out recorder prefers H.264 in MP4 where the show does (`pickCutoutMime()` → `hardwareShow()`): one software
+  VP9 encoder less on the machine.
+- **The re-mix after the take** (`audio/remix.ts`): the review's **Sound** button opens "Sound — this take" (the same
+  PresetChips + FxPanel as the stage's); **Apply to this take** renders the DRY original through the VoxForge chain
+  offline (`renderVocal`: OfflineAudioContext 48 k, the worklets, the rider stepped every 250 ms by `tickRider`, the
+  trim applied, the count-in silenced, the output the dry's length) and replaces the take's vocal (`remade`); the
+  review's Play mix plays it at once. The balance's Track/Vocal (now to +18 on the vocal) and the nudge are the
+  recording's; Save with any of these changed says **Save (re-mix the video)**: `renderShowMix` (the MixBus offline,
+  the same normalisation as the live show) + `rerecordShow` (the saved picture re-recorded with the new soundtrack,
+  real time: a 4-min song takes 4 min; the sound starts at the picture's `currentTime` after the first frame) →
+  `showTimeline` puts the track at `(−videoOffsetMs + roundTripMs)/1000` and the vocal `alignMs` after it. The Studio
+  e2e (§4b) measures the re-mixed file against the original: the same length (<1 s) and the picture aligned by
+  cross-correlation (median within 40 ms). A take with a tempo or key change is not re-mixed (the player's
+  transformation is not in the offline render) — the toast says so.
+- **The vocal's +12** (the owner's question): the ceiling is not the number — above about +12 the voice sits at the
+  ceiling and the guard/limiter press the MUSIC down under it, which pumps; the range is now to +18 (`MIX_VOCAL_DB_MAX`)
+  with the figure orange and a tooltip past +12 ("the music ducks under it"); the track stays −24…+12.
+- **Download**: the review (the show's video as `<title> <date> show.mp4|webm`, else the vocal as .wav) and the meet's
+  film switch (`MeetRoom.tsx` "Download the film").
+- **The restart message**: the app has no such text. The one thing that reloads the page is the new-version toast — now
+  "SingersVoice has a new version ready. Nothing is wrong and nothing is lost — it reloads by itself in a quiet
+  moment, or tap Update now", and it reloads by itself only when nothing is busy AND nothing was touched for 60 s
+  (`main.tsx quiet()`); Chrome's own "Relaunch to update" (the browser's) was on the owner's screenshot too. If the
+  owner's message is neither, its exact words are needed.
+- A MONO track through the player's pitch worklet (`outputChannelCount: [2]`) wrote only channel 0: the right ear
+  silent, the show's file left-only (−3 dB in EBU terms against the re-mix, which up-mixes L = R). Fixed in the
+  worklet (both paths: the extra output channels carry channel 0). And a mono track's loudness is now measured as
+  HEARD — both ears, +3 dB over one channel (`measureLoudness` weights a lone channel 2×) — so mono tracks are
+  normalised to the same loudness as stereo ones (before: 3 dB hot). The loudness cache is `sv.loudness.v2`.
+- Housekeeping: ticks + Select all + Delete selected on my meets (with a search and an Open/Ended filter), the
+  publishing history (with a date range: Select these dates), the tracks library, the meet performances; a search over
+  the Performances page.
+
+**Not verified here**: the owner's Mac through a whole take with the hold following (the next log's `show` line:
+`pictureBehindMs` against `lagMs`); the real-time re-mix on the owner's machine; the iPhone's offline render time.

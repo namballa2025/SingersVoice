@@ -210,6 +210,36 @@ Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subj
   to say so, the page now reads the site's build itself and, when the worker does not come forward, drops every
   worker and cache and fetches itself afresh — once per build, never a reload loop against an edge cache that has not
   caught up. Settings says which build THIS PAGE is; the site's build alone misled.
+  **16 Dec, 23:04**: the page reloads itself for a new build only in a QUIET moment — nothing busy and nothing
+  touched for 60 s (`main.tsx quiet()`) — and the toast says in words that nothing is wrong and nothing is lost
+  ("…reloads by itself in a quiet moment, or tap Update now"): the owner read the earlier offer as "the app had
+  something messed up, restart it".
+
+- **The re-mix after the take (16 Dec, 23:04)** — the sound of a take is changeable AFTER the song: the review's
+  Sound sheet re-renders the dry original through the VoxForge chain OFFLINE (`audio/remix.ts renderVocal`, the same
+  worklets and chain as the stage, the rider stepped by hand every 250 ms) and Save re-mixes the show's video with the
+  new soundtrack (`renderShowMix` on the MixBus offline + `rerecordShow`, real time). Why offline and not a second
+  pass through the live graph: the dry is already perfect, the chain is deterministic, and an OfflineAudioContext runs
+  the worklets as they are — no new code path for the sound. Why the video is re-recorded in real time: MediaRecorder
+  is the one encoder every browser has; a 4-minute song takes 4 minutes, and the button says so. A take with a tempo
+  or key change is not re-mixed (the player's transformation is not in the render) — the toast says so.
+
+- **The vocal's top (16 Dec, 23:04)** — the Track / Vocal balance's vocal goes to +18 dB (was +12; the track stays
+  −24…+12). Past +12 the figure turns orange with a tooltip: the voice cannot go above the ceiling, so from there the
+  guard and the limiter press the music down under it — that is what "louder" buys past +12 (pumping, a thinner
+  music), not a bigger voice. The owner asked for the room; the warning says what it costs.
+
+- **A mono track is heard in both ears (16 Dec, 23:04)** — the player's pitch worklet, made with two output channels,
+  wrote only channel 0 for a mono input (the right ear silent, the show's file left-only); its extra output channels
+  now carry channel 0. And a lone channel's loudness is measured as heard, L = R, +3 dB over BS.1770's one-channel sum
+  (`measureLoudness`): mono tracks were normalised 3 dB hot against stereo ones. The loudness cache key is
+  `sv.loudness.v2` so every mono track is measured again.
+
+- **Bulk deletes and downloads are the same everywhere (16 Dec, 23:04)** — a tick on every row that can be deleted,
+  Select all, Delete selected (N) with one confirmation that counts what is open/live, beside the row's own Delete and
+  Delete all where there was one: takes, meet performances, my meets, the publishing history (with a date range →
+  Select these dates), the tracks library (`lib/picks.ts usePicks`). Download on the review (the show's video, else the
+  vocal) and on the meet's film switch. A list that can grow long has a search (Performances, my meets with Open/Ended).
 
 ## Picture
 - **16 Dec 19:23 — the picture's own lateness is measured and taken off the show's hold** (`localFeed.ts behindMs`:

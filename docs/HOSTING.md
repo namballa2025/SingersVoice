@@ -115,7 +115,7 @@ Once sign-in works on the domain (a week or two for people to see the new addres
 - Sign in, open Tracks (your Drive), start a meet from a phone and join from another device: the service's CORS
   allows the domain (a refused origin shows as a failed `/me` call in the browser's console).
 - Pay for a plan in Stripe **test mode**: Checkout comes back to `https://www.singersvoice.com/billing/return`.
-- A phone with the **old** installed app: the next open shows "A new version of SingersVoice is ready" (the GitHub
+- A phone with the **old** installed app: the next open shows "SingersVoice has a new version ready" (the GitHub
   page's build), then — with `VITE_CANONICAL_ORIGIN` set — lands on the domain. The app can be installed again
   from there (the old icon can be removed).
 
@@ -125,7 +125,7 @@ The page registers its service worker for a PROMPT (`registerType: 'prompt'`, `a
 `lib/update.ts`): a new worker never reloads the page by itself — an auto-updating one would do that in the middle of
 a take. Every minute, and whenever the page comes back into view, the worker is asked for an update; a waiting worker
 is applied (one reload) the moment the page is not busy — no meet, no take or show page, no save on its way — and
-otherwise waits behind a toast ("A new version of SingersVoice is ready — Update now"), then applies itself once the
+otherwise waits behind a toast ("SingersVoice has a new version ready — Update now"), then applies itself in a quiet moment (nothing touched for a minute; 16 Dec 22:46) once the
 page is free. Beside the worker, the page reads `version.json` past every cache (every five minutes, on a return to
 view, and on Settings): when the site's build is ahead of the page's and the worker has not come forward within
 twenty seconds, the page takes the hard road once per build — every worker unregistered, every cache dropped, the

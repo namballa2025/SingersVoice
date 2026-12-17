@@ -19,7 +19,7 @@ import { MixPlayer, mixPlaySupported } from '../../audio/mixPlayer.ts';
 import { StageBackground, StageBackgroundChoice } from '../../components/BackgroundPicker.tsx';
 import { VirtualStage } from '../../components/VirtualStage.tsx';
 import { FxPanel, PresetChips } from '../../components/FxPanel.tsx';
-import { IcCamera, IcCameraOff, IcChat, IcCheck, IcHeadphones, IcImage, IcMic, IcMusic, IcPause, IcPlay, IcShare, IcSkipBack, IcSliders, IcStop, IcTv, IcUsers, IcX, IcZoom } from '../../components/icons.tsx';
+import { IcCamera, IcCameraOff, IcChat, IcCheck, IcDownload, IcHeadphones, IcImage, IcMic, IcMusic, IcPause, IcPlay, IcShare, IcSkipBack, IcSliders, IcStop, IcTv, IcUsers, IcX, IcZoom } from '../../components/icons.tsx';
 import { KaraokeVideo } from '../../components/KaraokeVideo.tsx';
 import { CueDeck, LyricsPanel } from '../../components/LyricsPanel.tsx';
 import { LiveShow, useLiveStatus, type LiveShowState } from '../../components/LiveShow.tsx';
@@ -34,13 +34,13 @@ import { Seg, Sheet, Spinner, Switch } from '../../components/ui.tsx';
 import { ApiError, clock, controlConfigured, refreshAccount, serverNow } from '../../lib/api.ts';
 import { ServiceBanner } from '../../components/ServiceBanner.tsx';
 import { recordAccess } from '../../lib/registry.ts';
-import { shareOrCopy } from '../../lib/download.ts';
+import { downloadBlob, shareOrCopy } from '../../lib/download.ts';
 import { href, safeHref } from '../../lib/nav.ts';
 import { isIOS, keepAwake } from '../../lib/platform.ts';
 import { debugLog } from '../../lib/debugLog.ts';
 import { aecOn, monitorOn, onSpeakers, watchOutputs } from '../../lib/listening.ts';
 import { errorText, toast } from '../../lib/toast.ts';
-import { canPublish as canPublishSignal, renewHeld } from '../../state/session.ts';
+import { canPublish as canPublishSignal, renewHeld, withProvider } from '../../state/session.ts';
 import { appSettings, audioSettings, updateApp, updateAudio } from '../../state/settings.ts';
 import { Camera } from '../../video/camera.ts';
 import { openMicWithCamera, restartCamera, releaseMicAfterSong } from '../../video/capture.ts';
@@ -877,9 +877,30 @@ function MeetFilmSwitch(props: { film: MeetRecorder; onStage: boolean }) {
           : props.onStage
             ? 'Starts with your mic — the show picture and the stage mix, as the audience sees and hears it, into your Drive as it happens'
             : 'Films while you are on stage: the show picture and the stage mix, into your Drive as it happens';
+  // The film saved: keep it on this device too (16 Dec 22:46) — it is fetched from Drive, where it went as it was filmed.
+  const [fetching, setFetching] = useState(false);
+  const downloadFilm = async () => {
+    const saved = s.saved;
+    if (!saved || fetching) return;
+    setFetching(true);
+    try {
+      const perf = await withProvider((p) => p.getPerformance(saved.performanceId));
+      if (!perf?.video) throw new Error('The film is not in Drive yet');
+      downloadBlob(perf.video, `${saved.meetTitle || saved.trackTitle || 'Meet'} ${saved.createdAt.slice(0, 16).replace(/[:T]/g, '-')} film.${perf.video.type.includes('mp4') ? 'mp4' : 'webm'}`);
+    } catch (e) {
+      toast(`Could not fetch the film: ${errorText(e)}`, 'error', 8000);
+    } finally {
+      setFetching(false);
+    }
+  };
   return (
     <div data-meet-film={s.recording ? 'on' : on ? 'armed' : 'off'} data-film-seconds={s.seconds} data-film-level={Math.round(s.level)} data-film-heard={s.heard ? '1' : '0'} data-film-chapter={s.chapter?.index ?? 0} data-film-chapter-kind={s.chapter?.kind ?? ''} data-film-chapters={s.chapters}>
       <Switch checked={on} onChange={(v) => updateApp({ recordMeet: v })} label="Film the whole meet into my Drive — one file, a chapter mark per song" hint={hint} />
+      {s.saved && !s.recording && (
+        <button class="btn sm" disabled={fetching} onClick={() => void downloadFilm()} data-download-film>
+          <IcDownload size={14} /> {fetching ? 'Fetching the film…' : 'Download the film'}
+        </button>
+      )}
     </div>
   );
 }

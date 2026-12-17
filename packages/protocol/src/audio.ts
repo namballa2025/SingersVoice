@@ -311,8 +311,20 @@ export function totalSemitones(p: VoxForgeParams): number {
 }
 
 /** Saved as `SingersVoice/Config/audio_plugin_settings.json`. */
-/** PUBLISH MODE's Track / Vocal balance (dB) on top of the mix: ±12 (16 Dec; ±30 before — a +21 dB track buried every voice behind the guard). */
+/**
+ * PUBLISH MODE's Track / Vocal balance (dB) on top of a mix that is already right (the voice ridden to its target in
+ * front of the music, the whole under a guard and a limiter). The track: −24…+12 (16 Dec; ±30 before — a +21 dB track
+ * buried every voice behind the guard). The vocal: −24…+18 (16 Dec 22:46, the owner: "why is the Vocal limited to 12?
+ * does it hurt or sound bad if more?" — it does past a point: the voice cannot get louder than the mix's ceiling, so
+ * above about +12 the guard and the limiter press the MUSIC down under it on every phrase and the whole breathes; +18
+ * is kept on offer for a voice that wants to stand right out, with the music pumping under it as the price. A quieter
+ * voice is better met by the Track control down.)
+ */
 export const MIX_BALANCE_DB_MAX = 12;
+export const MIX_BALANCE_DB_MIN = -24;
+export const MIX_VOCAL_DB_MAX = 18;
+/** The widest either control goes, for a stored value (any further is a corrupt file). */
+export const MIX_BALANCE_DB_LIMIT = 24;
 /** The ears' track level (`backingGain`, a plain gain on the performer track level): −24 dB to +6 dB (16 Dec; 0…1 before). */
 export const EARS_TRACK_GAIN_MIN = Math.pow(10, -24 / 20);
 export const EARS_TRACK_GAIN_MAX = Math.pow(10, 6 / 20);

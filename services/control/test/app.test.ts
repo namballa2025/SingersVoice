@@ -1770,6 +1770,15 @@ describe('sv-control API', () => {
     const joined = await app.request('/publishing/jobs', { method: 'POST', headers: as('alice'), body: JSON.stringify({ meetId: bobs.meet.meetId, destinations: ['inhouse'] }) });
     expect(joined.status).toBe(201);
     expect((await app.request('/publishing/jobs', { method: 'POST', headers: as('bob'), body: JSON.stringify({ meetId: bobs.meet.meetId, destinations: ['inhouse'] }) })).status).toBe(403); // bob is not privileged
+    // Out of the history (16 Dec 22:46): a job on the air is kept (409, stop it first); a stopped one goes for good; an account without publishing is refused.
+    const onAir = await json<{ job: { jobId: string } }>(joined);
+    expect((await app.request(`/publishing/jobs/${onAir.job.jobId}`, { method: 'DELETE', headers: as('alice') })).status).toBe(409);
+    expect((await app.request(`/publishing/jobs/${job.job.jobId}`, { method: 'DELETE', headers: as('bob') })).status).toBe(403); // bob has no publishing at all
+    expect((await app.request(`/publishing/jobs/${job.job.jobId}`, { method: 'DELETE', headers: as('alice') })).status).toBe(200);
+    expect((await app.request(`/publishing/jobs/${job.job.jobId}`, { method: 'DELETE', headers: as('alice') })).status).toBe(404);
+    const afterDelete = await json<{ jobs: { jobId: string }[] }>(await app.request('/publishing/jobs', { headers: as('alice') }));
+    expect(afterDelete.jobs.some((j) => j.jobId === job.job.jobId)).toBe(false);
+    expect(afterDelete.jobs.some((j) => j.jobId === onAir.job.jobId)).toBe(true);
   });
 
   it('live segments: kept for the portal, forwarded to YouTube with a playlist; the key decides live vs rejected', async () => {

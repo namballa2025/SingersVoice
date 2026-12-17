@@ -1,6 +1,32 @@
 # History: bugs, misunderstandings, corrections, outstanding
 
-Updated 16 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
+Updated 17 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
+
+## 16 Dec 2026, 23:04 — Trial 16: the re-mix after the take, the vocal past +12, Download, bulk deletes; the picture's slide through a take
+- The owner: a Download on the review (offline, live meet, the post-recording screen); why the Vocal stops at +12 and
+  an option past it saved from the review; the VoxForge presets / filters applied AFTER the song and saved with the
+  take; an occasional "the app had something messed up, restart" message; ticks to delete several meets; the
+  publishing history deleted by dates; a housekeeping pass over every screen.
+- Read (`audio-modes.md` "16 Dec 2026, 22:46 / 23:04"): the camera fine at 30 fps; the cut-out pipeline sliding from
+  12 to 4.7 a second over four minutes (`workMs` 90 → 300 ms, the model's own measure 1–2 ms — the time is around it:
+  read-backs, bitmaps, the machine throttling under two software VP9 encoders) and the picture's lateness taken off
+  the hold once, at the count-in, so the sync drifted 200 ms late by the end.
+- Done: the hold follows the lateness through the take with 200 ms of lag headroom; the cut-out recorder prefers
+  H.264 where the show does; the re-mix after the take (`audio/remix.ts`: Sound → Apply to this take; Save re-mixes the
+  video, the picture held to the sound's clock); the vocal to +18 with the warning past +12; Download on the review and
+  the meet's film; the update toast reworded and the auto-reload only in a quiet moment; ticks / Select all / Delete
+  selected on meets (with a search and Open / Ended), the publishing history (a date range), the tracks library, the
+  meet performances; a search on Performances; `DELETE /publishing/jobs/:id`.
+- Found on the way: a MONO track through the player's pitch worklet played in the left ear only (the right silent; the
+  show's file left-only) — fixed; and a lone channel's loudness read 3 dB short (BS.1770's sum of one channel), so mono
+  tracks were normalised 3 dB hot — measured as heard now, the cache `sv.loudness.v2`.
+- Proves it: `loudness.test.ts` (mono = stereo pair), `remixTimeline.test.ts`, `showDelay.test.ts` (the headroom);
+  the Studio e2e §4b (the re-mixed file the original's length, its soundtrack within a frame of the original's, the
+  picture's frames within 40 ms of the sound, the file's loudness as any take's — 165 / 168 with the known sandbox
+  timings before the picture-clock fix); the audio lab 171, mix 22, rider 9, capture 27; the control tests (56: the
+  job delete — on air 409, another's 403, gone 404).
+- The "restart" message: no such words in the app; the likeliest is the new-version toast (reworded) or Chrome's own
+  "Relaunch to update" / "Aw, Snap" page. The owner's exact wording is asked for.
 
 ## 16 Dec 2026, 19:23 — Trial 15: "damn good" audio; the picture a second behind the voice; the karaoke video cut; AUTOZOOM only in the show
 - The owner: the audio good → `restore/RP_AudioGood_16DEC` (d5ad3d8). The picture "1 second later than the vocal" on

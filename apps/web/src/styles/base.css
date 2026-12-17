@@ -1088,7 +1088,8 @@ button.chip.pick[aria-pressed='true'] {
 .item.pickable {
   grid-template-columns: auto auto minmax(0, 1fr) auto;
 }
-.item.picked {
+.item.picked,
+.card.picked {
   border-color: var(--brand);
 }
 .pick {

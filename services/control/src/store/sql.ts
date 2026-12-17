@@ -1891,6 +1891,20 @@ export class SqlStore {
     return rows.map((r) => this.jobOf(r)!);
   }
 
+  /**
+   * A finished publish job (stopped, failed) out of the history for good — its row and any segment rows left (16 Dec
+   * 22:46, the owner: the History tab wanted a delete). A job still on the air is kept (`false`): it is stopped first.
+   */
+  async deleteJob(ownerUserId: string, jobId: string): Promise<'deleted' | 'on_air' | 'missing'> {
+    const j = await this.getJob(jobId);
+    if (!j || j.ownerUserId !== ownerUserId) return 'missing';
+    if (j.state === 'requested' || j.state === 'starting' || j.state === 'live' || j.state === 'stopping') return 'on_air';
+    this.live.jobs.delete(jobId);
+    await this.db.run('DELETE FROM live_segments WHERE job_id=?', [jobId]).catch(() => undefined);
+    await this.db.run('DELETE FROM publish_jobs WHERE job_id=? AND owner_user_id=?', [jobId, ownerUserId]);
+    return 'deleted';
+  }
+
   /** Every broadcast on the air (requested, starting, live) across all meets — in memory and in the rows — for the sweep. */
   async listOnAirJobs(): Promise<PublishJob[]> {
     const out = new Map<string, PublishJob>();

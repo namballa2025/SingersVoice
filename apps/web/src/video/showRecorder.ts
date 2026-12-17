@@ -21,7 +21,7 @@ import { MixBus } from '../audio/mixBus.ts';
 import { LAG_MAX_MS } from './align.ts';
 import { BrandMark } from './brandMark.ts';
 import { CanvasTrack, canvasTracks } from './canvasTrack.ts';
-import { packSize, showBitrate, showSize } from './enhance.ts';
+import { hardwareShow, packSize, showBitrate, showSize } from './enhance.ts';
 import { VoiceZoom } from './framing.ts';
 import { StageCompositor, type StagePerformer } from './stage.ts';
 
@@ -63,10 +63,18 @@ export const CUTOUT_FPS = 15;
 /** The cut-out video's bitrate for its size: 600 kbps at 320×426, in proportion to the pixels above that. */
 export const cutoutBitrate = (width: number, height: number): number => Math.round(600_000 * Math.max(1, (width * height) / (320 * 426)));
 
-/** The best container for the cut-out video on this browser ('' = none): a video track alone, light to encode. */
+/**
+ * The best container for the cut-out video on this browser ('' = none): a video track alone. H.264 in MP4 first where
+ * the browser has a platform (hardware) encoder for it — Windows, Mac, iOS, Android (16 Dec 22:46: the owner's Intel
+ * Mac encoding the 1440×960 cut-out in software VP9 beside the show, the model and the stage — the cut-out pipeline
+ * slowed to 4.5 frames a second over a take; the hardware encoder costs the processor nothing); VP9 / VP8 in WebM
+ * elsewhere (Linux, Firefox), where the e2es run.
+ */
 export function pickCutoutMime(): string {
   if (typeof MediaRecorder === 'undefined') return '';
-  const candidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/mp4;codecs="avc1.64002A"', 'video/mp4;codecs="avc1.42E01E"', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm'];
+  const mp4 = ['video/mp4;codecs="avc1.64002A"', 'video/mp4;codecs="avc1.42E01E"', 'video/mp4;codecs=avc1', 'video/mp4'];
+  const webm = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const candidates = hardwareShow() ? [...mp4, ...webm] : [...webm, ...mp4];
   return candidates.find((c) => MediaRecorder.isTypeSupported(c)) ?? '';
 }
 
@@ -116,6 +124,13 @@ export function pickDelayedFrame(stamps: readonly number[], now: number, lagMs: 
 /** How many frames the ring holds: the lag's worth at the rate, and one more (a frame is written before one is read). */
 export const delayedRingSize = (lagMs: number, fps: number): number => Math.max(2, Math.round((lagMs / 1000) * fps) + 1);
 
+/**
+ * Room the lag leaves the picture's lateness to grow during a take (ms): the lag is set at the count-in to the lateness
+ * then plus this, so a pipeline that slows through the song (16 Dec 22:46: +200 ms over four minutes on the owner's Mac)
+ * is still held in step — the hold shrinks as the lateness grows, down to nothing.
+ */
+export const LAG_HEADROOM_MS = 200;
+
 /** How long the own picture is held back (ms): the lag less what the picture is late by on its own, never under nothing. */
 export const pictureHoldMs = (lagMs: number, behindMs: number): number => Math.max(0, Math.round(lagMs - Math.max(0, behindMs)));
 
@@ -148,7 +163,10 @@ class DelayedCanvas {
     const w = this.src.width;
     const h = this.src.height;
     if (!w || !h) return;
-    const size = delayedRingSize(this.holdMs, this.fps);
+    // The ring holds the lag's worth (the most the hold can be): the hold itself follows the picture's lateness live
+    // (setPictureBehind during a take — 16 Dec 22:46: the owner's cut-out pipeline slowed from 12 to 4.5 frames a second
+    // over a four-minute take, its lateness growing from 140 to 340 ms) without the ring being remade.
+    const size = delayedRingSize(this.lagMs, this.fps);
     if (this.ring.length !== size || this.ring[0]!.canvas.width !== w || this.ring[0]!.canvas.height !== h) {
       this.ring = Array.from({ length: size }, () => {
         const c = document.createElement('canvas');
@@ -604,13 +622,15 @@ export class ShowRecorder {
   }
 
   /**
-   * How late this device's own picture is by itself (ms; localFeed.ts `behindMs`, read at the count-in like the lag,
-   * never while a take is being recorded): the show holds the picture back the lag LESS this, so the lips land on the
-   * voice (16 Dec 19:23). A picture later than the lag wants a longer lag — the caller's `setLag(behind)` first.
+   * How late this device's own picture is by itself (ms; localFeed.ts `behindMs`): the show holds the picture back the
+   * lag LESS this, so the lips land on the voice (16 Dec 19:23). Read at the count-in with the lag, and kept up to date
+   * through the take (16 Dec 22:46: the lateness grows as a device tires — only the picture's hold moves, never the
+   * sound). A picture later than the lag wants a longer lag — the caller's `setLag(behind + LAG_HEADROOM_MS)` at the
+   * count-in gives it room to grow.
    */
   setPictureBehind(ms: number): void {
     const v = Math.max(0, Math.round(ms));
-    if (v === this.pictureBehind || this.recording) return;
+    if (v === this.pictureBehind) return;
     this.pictureBehind = v;
     for (const d of this.delayed.values()) d.behindMs = v;
   }
@@ -621,6 +641,10 @@ export class ShowRecorder {
   /** What the own picture is held back by in the show right now (ms; tests): the lag less its lateness. */
   get pictureHoldMs(): number {
     return pictureHoldMs(this.lag, this.pictureBehind);
+  }
+  /** The containers this browser records the show and the cut-out in (the session log: a software encoder is seen for what it is). */
+  get mimeType(): { show: string; cutout: string } {
+    return { show: pickShowMime(), cutout: pickCutoutMime() };
   }
 
   /** What the track in the mix is held back by right now (ms): the lag plus the round trip (tests). */

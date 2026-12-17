@@ -514,13 +514,16 @@ function Publish(props: { onDone: () => void }) {
   );
 }
 
-function JobCard(props: { job: PublishJob; dests: Destination[]; onStop?: () => void }) {
+function JobCard(props: { job: PublishJob; dests: Destination[]; onStop?: () => void; picked?: boolean | null; onPick?: (on: boolean) => void }) {
   const j = props.job;
   const active = j.state === 'requested' || j.state === 'starting' || j.state === 'live';
   return (
-    <div class="card stack pad-sm" style="background:var(--surface-2)">
+    <div class={`card stack pad-sm${props.picked ? ' picked' : ''}`} style="background:var(--surface-2)" data-job={j.jobId} data-job-state={j.state} data-picked={props.picked ? '1' : '0'}>
       <div class="row between">
-        <b>{j.title}</b>
+        <span class="row" style="gap:8px">
+          {props.picked !== null && props.picked !== undefined && <input class="pick" type="checkbox" checked={props.picked} aria-label={`Select ${j.title}`} onChange={(e) => props.onPick?.((e.currentTarget as HTMLInputElement).checked)} />}
+          <b>{j.title}</b>
+        </span>
         <span class={`chip ${j.state === 'live' ? 'ok' : active ? 'warn' : ''}`}>{j.state}</span>
       </div>
       <div class="small muted">
@@ -578,12 +581,67 @@ function History() {
       toast(errorText(e), 'error');
     }
   };
+  // Deleting from the history (16 Dec 22:46, the owner: "delete history option with selective dates"): a tick on every
+  // finished job, Select all, a date range that ticks what falls in it, Delete selected. A job on the air is stopped first.
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const finished = (j: PublishJob) => j.state === 'stopped' || j.state === 'failed';
+  const done = (jobs ?? []).filter(finished);
+  const pickedShown = done.filter((j) => picked.has(j.jobId));
+  const allPicked = done.length > 0 && pickedShown.length === done.length;
+  const inRange = (j: PublishJob) => {
+    const day = j.createdAt.slice(0, 10);
+    return (!from || day >= from) && (!to || day <= to);
+  };
+  const pickRange = () => setPicked(new Set(done.filter(inRange).map((j) => j.jobId)));
+  const deletePicked = async () => {
+    const rows = pickedShown;
+    if (!rows.length) return;
+    if (!confirm(`Delete ${rows.length === 1 ? 'this entry' : `these ${rows.length} entries`} from the history for good? The broadcasts themselves (YouTube, the watch pages) are not touched.`)) return;
+    setDeleting(true);
+    let failed = 0;
+    for (const j of rows) {
+      try {
+        await api.del('DELETE /publishing/jobs/:id', `/publishing/jobs/${encodeURIComponent(j.jobId)}`);
+        setJobs((l) => (l ?? []).filter((x) => x.jobId !== j.jobId));
+      } catch {
+        failed++;
+      }
+    }
+    setPicked(new Set());
+    setDeleting(false);
+    toast(failed ? `${rows.length - failed} of ${rows.length} deleted — ${failed} could not be` : `${rows.length === 1 ? 'Entry' : `${rows.length} entries`} deleted`, failed ? 'warn' : 'ok', 6000);
+  };
   if (!jobs) return <Spinner />;
   if (!jobs.length) return <Empty title="No publish jobs yet" body="Queue one from the Publish tab." icon={<IcCheck size={28} />} />;
   return (
     <div class="stack">
+      {done.length > 0 && (
+        <div class="row wrap between" style="gap:8px" data-history-tools>
+          <label class="row small" style="gap:6px;cursor:pointer" title="Tick every finished entry">
+            <input class="pick" type="checkbox" checked={allPicked} aria-label="Select all finished entries" onChange={(e) => setPicked((e.currentTarget as HTMLInputElement).checked ? new Set(done.map((j) => j.jobId)) : new Set())} />
+            Select all
+          </label>
+          <span class="row small wrap" style="gap:6px">
+            <span class="muted">Or from</span>
+            <input type="date" value={from} aria-label="From date" onInput={(e) => setFrom((e.currentTarget as HTMLInputElement).value)} data-history-from />
+            <span class="muted">to</span>
+            <input type="date" value={to} aria-label="To date" onInput={(e) => setTo((e.currentTarget as HTMLInputElement).value)} data-history-to />
+            <button class="btn sm" type="button" onClick={pickRange} disabled={!from && !to} data-history-pick-range>
+              Select these dates
+            </button>
+          </span>
+          {pickedShown.length > 0 && (
+            <button class="btn sm danger" type="button" disabled={deleting} onClick={() => void deletePicked()} data-history-delete-selected aria-label={`Delete the ${pickedShown.length} selected entries`}>
+              Delete selected ({pickedShown.length})
+            </button>
+          )}
+        </div>
+      )}
       {jobs.map((j) => (
-        <JobCard key={j.jobId} job={j} dests={dests} onStop={() => void stop(j)} />
+        <JobCard key={j.jobId} job={j} dests={dests} onStop={() => void stop(j)} picked={finished(j) ? picked.has(j.jobId) : null} onPick={(on) => setPicked((prev) => { const next = new Set(prev); if (on) next.add(j.jobId); else next.delete(j.jobId); return next; })} />
       ))}
     </div>
   );

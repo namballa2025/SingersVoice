@@ -8,7 +8,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { sharedBackgroundId, BackgroundPicker, pickBackground } from '../../components/BackgroundPicker.tsx';
 import { IcChat, IcPlus, IcStop, IcTrash, IcUsers } from '../../components/icons.tsx';
 import { Page } from '../../components/Shell.tsx';
-import { Empty, Field, Progress, Sheet, Spinner, Switch } from '../../components/ui.tsx';
+import { Empty, Field, Progress, Seg, Sheet, Spinner, Switch } from '../../components/ui.tsx';
 import { api, ApiError, checkControl, controlConfigured, refreshAccount } from '../../lib/api.ts';
 import { ServiceBanner } from '../../components/ServiceBanner.tsx';
 import { canPublish, isSameTrack, myCatalogUserId, myPublishedIds, publishTrack, searchCatalog } from '../../lib/catalog.ts';
@@ -141,6 +141,44 @@ export function MeetsHome() {
       setWorking(null);
     }
   };
+  /** Meets ticked for a Delete selected (16 Dec 22:46, the owner): only my own can be ticked; the ticks live in the list as shown. */
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  /** A search and an open/ended filter over the list (16 Dec 22:46 housekeeping): the ticks and Select all follow what is shown. */
+  const [q, setQ] = useState('');
+  const [which, setWhich] = useState<'all' | 'open' | 'ended'>('all');
+  const shownMeets = (meets ?? []).filter((m) => which === 'all' || (which === 'open') === meetIsOpen(m)).filter((m) => {
+    const needle = q.trim().toLowerCase();
+    return !needle || [m.title, m.trackTitle, m.hostName, m.joinCode].some((x) => (x ?? '').toLowerCase().includes(needle));
+  });
+  const mineList = shownMeets.filter((m) => myUserId(m));
+  const pickedShown = mineList.filter((m) => picked.has(m.meetId));
+  const allPicked = mineList.length > 0 && pickedShown.length === mineList.length;
+  const togglePick = (id: string, on: boolean) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const deletePicked = async () => {
+    const rows = pickedShown;
+    if (!rows.length) return;
+    const open = rows.filter(meetIsOpen).length;
+    if (!confirm(`Delete ${rows.length === 1 ? `"${rows[0]!.title}"` : `the ${rows.length} selected meets`}? ${open ? `${open === 1 ? 'One is' : `${open} are`} still open — ${open === 1 ? 'it ends' : 'they end'} for everyone. ` : ''}Their rooms, chats and take lists are gone for good (takes stay in each singer's Drive).`)) return;
+    setWorking('selected');
+    let failed = 0;
+    for (const m of rows) {
+      try {
+        await api.del('DELETE /meets/:id', `/meets/${encodeURIComponent(m.meetId)}`);
+        setMeets((l) => (l ?? []).filter((x) => x.meetId !== m.meetId));
+      } catch {
+        failed++;
+      }
+    }
+    setPicked(new Set());
+    setWorking(null);
+    toast(failed ? `${rows.length - failed} of ${rows.length} meets deleted — ${failed} could not be` : `${rows.length === 1 ? 'Meet' : `${rows.length} meets`} deleted`, failed ? 'warn' : 'ok', 6000);
+  };
 
 
   return (
@@ -221,7 +259,22 @@ export function MeetsHome() {
         </section>
 
         <section class="stack">
-          <h2>My meets</h2>
+          <div class="row between wrap" style="gap:8px">
+            <h2 style="margin:0">My meets</h2>
+            {mineList.length > 0 && (
+              <span class="row" style="gap:8px">
+                <label class="row small" style="gap:6px;cursor:pointer" title="Tick every meet of mine">
+                  <input class="pick" type="checkbox" checked={allPicked} aria-label="Select all my meets" onChange={(e) => setPicked((e.currentTarget as HTMLInputElement).checked ? new Set(mineList.map((m) => m.meetId)) : new Set())} />
+                  Select all
+                </label>
+                {pickedShown.length > 0 && (
+                  <button class="btn sm danger" disabled={working !== null} data-delete-selected-meets aria-label={`Delete the ${pickedShown.length} selected meets`} onClick={() => void deletePicked()}>
+                    <IcTrash size={14} /> Delete selected ({pickedShown.length})
+                  </button>
+                )}
+              </span>
+            )}
+          </div>
           {configured && meets === null && (
             <div class="row">
               <Spinner /> Loading…
@@ -229,13 +282,21 @@ export function MeetsHome() {
           )}
           {meets && !meets.length && <Empty title="No meets yet" body="Create one above and share the link." icon={<IcChat size={28} />} />}
           <p class="muted small">Open a meet here, or in a new tab to run several side by side (each tab is its own place on its own stage). Ended meets stay for their take list until you delete them.</p>
+          {meets && meets.length > 3 && (
+            <div class="row wrap" style="gap:8px">
+              <input class="input" style="flex:1 1 200px" type="search" placeholder="Search meets — title, song, host, code" value={q} onInput={(e) => setQ((e.currentTarget as HTMLInputElement).value)} aria-label="Search meets" data-meet-search />
+              <Seg<'all' | 'open' | 'ended'> value={which} onChange={setWhich} ariaLabel="Which meets" options={[{ v: 'all', label: 'All' }, { v: 'open', label: 'Open' }, { v: 'ended', label: 'Ended' }]} />
+            </div>
+          )}
+          {meets && meets.length > 0 && shownMeets.length === 0 && <p class="muted small">No meet matches.</p>}
           <div class="list">
-            {meets?.map((m) => {
+            {shownMeets.map((m) => {
               const mine = myUserId(m);
               const open = meetIsOpen(m);
               const link = href(`/meet/${encodeURIComponent(m.meetId)}`);
               return (
-                <div class={`item meet-item ${open ? 'open' : ''}`} key={m.meetId} data-state={m.state}>
+                <div class={`item meet-item ${open ? 'open' : ''}${mine ? ' pickable' : ''}${picked.has(m.meetId) ? ' picked' : ''}`} key={m.meetId} data-state={m.state} data-meet={m.meetId} data-picked={picked.has(m.meetId) ? '1' : '0'}>
+                  {mine && <input class="pick" type="checkbox" checked={picked.has(m.meetId)} aria-label={`Select ${m.title}`} onChange={(e) => togglePick(m.meetId, (e.currentTarget as HTMLInputElement).checked)} />}
                   <div class="thumb">
                     <IcUsers size={20} />
                   </div>

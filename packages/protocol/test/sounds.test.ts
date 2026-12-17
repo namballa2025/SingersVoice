@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AUDIO_SETTINGS_DEFAULTS, EARS_TRACK_GAIN_MAX, initialsOf, MIX_BALANCE_DB_MAX, parseSoundSettings, SOUND_NAME, SOUND_SETTINGS_SCHEMA, soundSettingsName, VOXFORGE_RANGES } from '../src/index.ts';
+import { AUDIO_SETTINGS_DEFAULTS, EARS_TRACK_GAIN_MAX, initialsOf, MIX_BALANCE_DB_MAX, MIX_BALANCE_DB_MIN, MIX_VOCAL_DB_MAX, parseSoundSettings, SOUND_NAME, SOUND_SETTINGS_SCHEMA, soundSettingsName, VOXFORGE_RANGES } from '../src/index.ts';
 
 describe('sound settings files (sounds.ts)', () => {
   it('names a file by the initials, the date and the time', () => {
@@ -38,7 +38,11 @@ describe('sound settings files (sounds.ts)', () => {
     expect(f.audio.backingGain).toBeCloseTo(EARS_TRACK_GAIN_MAX, 6); // +6 dB is the most the ears' track goes (16 Dec)
     expect((f.audio as unknown as { extra?: string }).extra).toBeUndefined();
     expect(f.audio.levelsV6).toBe(true); // a file's levels are the singer's choice: never the one-time reset's (16 Dec 18:14)
-    expect(f.balance).toEqual({ trackDb: -MIX_BALANCE_DB_MAX, vocalDb: 0 }); // ±12 dB since 16 Dec
+    expect(f.balance).toEqual({ trackDb: MIX_BALANCE_DB_MIN, vocalDb: 0 }); // the track −24…+12, the vocal −24…+18 (16 Dec 22:46)
+    expect(MIX_BALANCE_DB_MAX).toBe(12);
+    expect(MIX_VOCAL_DB_MAX).toBe(18);
+    const loud = parseSoundSettings({ schema: SOUND_SETTINGS_SCHEMA, audio: {}, balance: { trackDb: 30, vocalDb: 30 } })!;
+    expect(loud.balance).toEqual({ trackDb: MIX_BALANCE_DB_MAX, vocalDb: MIX_VOCAL_DB_MAX });
     // A known preset and a user preset of the file's own are kept.
     const g = parseSoundSettings({ schema: SOUND_SETTINGS_SCHEMA, name: 'x', audio: { activePresetId: 'mine', userPresets: [{ id: 'mine', name: 'Mine', params: { eqHi: 2 } }] }, balance: {} })!;
     expect(g.audio.activePresetId).toBe('mine');

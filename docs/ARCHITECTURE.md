@@ -1172,6 +1172,24 @@ dry file as a third file beside the take (`svDryId`, moved and deleted with it);
 performance's record. Support's rollback: `localStorage['sv.audio.losslessCapture'] = '0'` (the in-memory path).
 The sync check and the count-in use the same recorder without a writer. Measured: `docs/audio/baseline-measurements.md`.
 
+## The re-mix after the take (`audio/remix.ts`, `audio/remixTimeline.ts`; 16 Dec)
+
+Because the dry original is kept, the sound of a take can be changed after the song. The review's **Sound** sheet is
+the stage's (the presets and the filters); **Apply to this take** runs `renderVocal`: an OfflineAudioContext at 48 kHz
+loads the same worklet modules, builds the same VoxForge chain (`createVoxForgeChain(ctx, true, { manualRider: true })`
+— the rider is stepped by `tickRider(250)` every 250 ms of rendered time through `ctx.suspend(t)` / `resume()`, since an
+offline context has no timers), applies the take's trim and the narrowband fit, silences the count-in and gives back a
+vocal the dry's length. The review's Play mix plays it at once (`remade`). **Save (re-mix the video)** — when the voice
+was re-made or the review's balance / nudge differ from the recording's — runs `renderShowMix` (the MixBus on an offline
+context, the backing normalised as the live show normalised it, the track at `trackAtS` and the vocal at `vocalAtS` from
+`showTimeline({ videoOffsetMs, roundTripMs, alignMs })`) and then `rerecordShow`: the saved picture plays muted into a
+canvas (`requestVideoFrameCallback`, a timer besides), the soundtrack plays from a buffer on an AudioContext into a
+MediaStreamDestination, one MediaRecorder takes both. The sound is the clock: it starts from the first presented frame's
+own time, and the picture is held to it afterwards (each presented frame's `mediaTime` against the sound's position; the
+picture's rate nudged within ±4 %, a seek at 200 ms out) — the report (`RerecordReport`) goes into the session log's
+`remix` line. Real time: a 4-minute song takes 4 minutes, with progress. A take with a tempo or key change is not re-mixed
+(the player's transformation is not in the render); the toast says so.
+
 ## The mix bus (`audio/mixBus.ts`) — every listener gets the same balance
 
 The saved show, the audience's "Hear the stage" and the broadcast are mixed by one bus, built so

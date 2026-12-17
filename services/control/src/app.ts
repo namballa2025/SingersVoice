@@ -3139,6 +3139,14 @@ export function createApp(getDeps: (env: Record<string, unknown>) => Promise<App
     return c.json({ job }, 201);
   });
 
+  // A finished job out of the history (16 Dec 22:46): one on the air is stopped first (409).
+  app.delete('/publishing/jobs/:id', async (c) => {
+    const r = await c.get('deps').store.deleteJob(c.get('user').userId, c.req.param('id'));
+    if (r === 'missing') return err(c, 404, 'no_job', 'Job not found');
+    if (r === 'on_air') return err(c, 409, 'job_on_air', 'This broadcast is still on the air — stop it first');
+    return c.json({ deleted: true });
+  });
+
   app.post('/publishing/jobs/:id/stop', async (c) => {
     const { store } = c.get('deps');
     const job = await store.getJob(c.req.param('id'));
