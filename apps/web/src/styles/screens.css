@@ -348,6 +348,36 @@
 .stagebar .chip button {
   pointer-events: auto;
 }
+/* The cautions folded behind one orange triangle (components/Cautions.tsx, 16 Dec 19:23): a tap opens them in place. */
+.caution-toggle {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  min-height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 180, 84, 0.5);
+  background: rgba(20, 10, 30, 0.6);
+  color: var(--warn, #ffb454);
+  font: inherit;
+  font-size: 0.8em;
+  font-weight: 700;
+  cursor: pointer;
+}
+.caution-toggle.open {
+  background: rgba(255, 180, 84, 0.18);
+}
+.caution-toggle .caution-count {
+  min-width: 1.2em;
+  text-align: center;
+}
+.cautions {
+  display: contents;
+}
+.cautions[hidden] {
+  display: none;
+}
 /* The strip's status chips: one line; the diagnostics (the mix, the timing) stay out of a phone's way. */
 .sing .stagebar .chip.faint {
   display: none;
@@ -443,22 +473,41 @@
 .lyric.mine .who {
   outline: 2px solid #fff;
 }
-/* A YouTube song track: the karaoke video stands where the lyrics would be — the top of the stage, over the performers' heads. */
+/*
+ * A YouTube song track: the karaoke video stands where the lyrics would be — the top of the stage, over the performers'
+ * heads — as large as its box allows, whole (16 Dec 19:23: it used to be sized against half the screen, and in a window
+ * that is not full screen, or a phone held sideways, its bottom ran under the stage strip). The box is one grid row of a
+ * definite size, so the video's 100 % limits resolve against it, and the video keeps its shape inside both limits; on a
+ * narrow screen it runs edge to edge.
+ */
 .lyrics.karaoke {
   position: relative;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  align-content: start;
-  padding-top: 6px;
+  align-items: center;
+  align-content: stretch;
+  padding: 6px var(--pad) 6px;
 }
 .lyrics.karaoke video {
   display: block;
   width: auto;
+  height: auto;
   max-width: 100%;
-  max-height: min(100%, 50dvh);
+  max-height: 100%;
   aspect-ratio: 16 / 9;
+  object-fit: contain;
   border-radius: var(--radius-lg, 14px);
   background: #000;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.55);
+}
+@media (max-width: 560px) {
+  .lyrics.karaoke {
+    padding: 4px 4px;
+  }
+  .lyrics.karaoke video {
+    border-radius: 8px;
+  }
 }
 .lyrics.karaoke .countdown.over {
   position: absolute;

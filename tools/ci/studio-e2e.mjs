@@ -3,10 +3,11 @@
 // sings in phrases (6 s of voice, 5 s of silence, on a loop), so what is measured is the real pipeline:
 //
 //   1. AUTOZOOM (video/framing.ts): off by default — the seat frames the singer once and the picture stays put, sung or
-//      not; switched on in the Camera & zoom sheet during the song, the picture pushes in on the face while they are
-//      heard and goes back out to the chest when they stop — the fake person's head on the stage strip grows by half
-//      and shrinks back, with the phrases, and never jumps. Both are in the saved file too.
-//   2. The Camera & zoom button works during the song: the sheet opens, the Auto zoom switch changes the frame live.
+//      not; switched on in the Camera & zoom sheet during the song, the singer's OWN stage still holds them head to
+//      chest (16 Dec 19:23: the push-in is the show's, and only with more than one singer on it — a join, a meet;
+//      showRecorder.ts), while the seat keeps the zoom it would make behind the scenes (support). A solo saved file
+//      keeps the head one size from start to end, switch or no switch.
+//   2. The Camera & zoom button works during the song: the sheet opens, the Auto zoom switch reaches the feed live.
 //   3. The Sound sheet: Preview my voice / Stop preview — the microphone through the preset, live, a preset change
 //      applied without a restart; Save my sound — both config files in the device's Config store, with the word on it.
 //   4. The NONE background: the stage shows the camera picture as it is (the room's wall, no cut-out), at once; the
@@ -245,6 +246,18 @@ try {
   // The camera note (10 Dec): the fake person stands close — "sit back"; never "tilt up" (their crown is well inside the picture).
   const stageNote = await page.locator('[data-cam-note]').getAttribute('data-cam-note').catch(() => null);
   check(stageNote === 'close', `the camera note on the stage bar: ${stageNote} (the fake person stands close; their crown is in the picture)`);
+  // The cautions are folded behind one orange triangle (16 Dec 19:23): the note is there but out of sight; a tap reads it; it closes by itself after 5 s, or on the next tap.
+  {
+    const fold = page.locator('[data-cautions]');
+    check((await fold.count()) === 1 && (await fold.getAttribute('data-cautions-open')) === '0' && (await page.locator('[data-cam-note]').isVisible()) === false, `the camera note is folded behind the caution triangle (${await fold.getAttribute('data-cautions')} caution), out of sight until tapped`);
+    await fold.click();
+    check((await fold.getAttribute('data-cautions-open')) === '1' && (await page.locator('[data-cam-note]').isVisible()) === true, 'a tap on the triangle opens the cautions: the note reads in place');
+    await fold.click();
+    check((await fold.getAttribute('data-cautions-open')) === '0' && (await page.locator('[data-cam-note]').isVisible()) === false, 'a second tap closes them');
+    await fold.click();
+    const closedBy = await until(async () => ((await fold.getAttribute('data-cautions-open')) === '0' ? Date.now() : null), 8000);
+    check(closedBy !== null, 'opened and left alone, the cautions close by themselves within a few seconds');
+  }
 
   // ---- 4. The NONE background, before the song: the camera picture as it is, at once ----
   await page.getByRole('button', { name: 'Stage background' }).click();
@@ -407,14 +420,33 @@ try {
   const autozoom = zoomSheet.getByRole('checkbox', { name: 'Auto zoom' });
   check((await autozoom.count()) === 1 && (await autozoom.isChecked()) === false, 'the Camera & zoom sheet opens during the song with the Auto zoom switch, off');
   await autozoom.check();
-  check((await until(async () => ((await stageNow(page)).framing === 'voice' ? true : null), 5000)) !== null, 'Auto zoom on: the frame follows the voice from now (the feed follows the switch live)');
+  check((await until(async () => ((await stageNow(page)).framing === 'voice' ? true : null), 5000)) !== null, 'Auto zoom on: the feed follows the switch live (the seat keeps the zoom it would make behind the scenes; the picture itself never takes it)');
   check((await zoomSheet.locator('[data-autozoom="on"]').count()) === 1, 'the switch shows on');
   await page.screenshot({ path: path.join(out, 'studio-05-camera-zoom-sheet.png') });
   await page.keyboard.press('Escape');
   await zoomSheet.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => undefined);
-  // ---- 3. AUTOZOOM on, the rest of the song: the push-in with the voice ----
-  const zoomed = headsOf(await sampleStage(16000));
-  check(zoomed.inHeads.length > 0 && zoomed.outHeads.length > 0 && zoomed.ratio > 1.3 && zoomed.ratio < 1.75, `AUTOZOOM on: the push-in — the head is ${zoomed.ratio.toFixed(2)}× as wide while heard as when quiet (${median(zoomed.inHeads)} px against ${median(zoomed.outHeads)} px; expected ×1.5)`);
+  // ---- 3. AUTOZOOM on, the rest of the song: the singer's own stage still holds them head to chest; the zoom is kept behind the scenes ----
+  // The zoom AUTOZOOM would make, as the page's seat keeps it on the page's clock (`__svFeed.voiceState()`; the worker's
+  // seat keeps its own, seconds behind on this starved machine — its ping would tell it late).
+  const zoomSamples = [];
+  const zoomed = headsOf(
+    await (async () => {
+      const t0 = Date.now();
+      const out = [];
+      while (Date.now() - t0 < 16000) {
+        const st = await stageNow(page);
+        out.push({ t: Date.now() - t0, heard: st.heard, head: st.head ? st.head.w : 0, songMs: st.songMs });
+        zoomSamples.push(await page.evaluate(() => ({ heard: window.__svFeed.seat.heardAt(), zoom: window.__svFeed.voiceState(), show: window.__svShow ? window.__svShow.pushInState() : null })));
+        await wait(100);
+      }
+      return out;
+    })(),
+  );
+  check(zoomed.inHeads.length > 0 && zoomed.outHeads.length > 0 && zoomed.ratio > 0.92 && zoomed.ratio < 1.08, `AUTOZOOM on: the singer's own stage still holds them head to chest — the head is ${zoomed.ratio.toFixed(2)}× as wide while heard as when quiet (${median(zoomed.inHeads)} px against ${median(zoomed.outHeads)} px; the push-in is the show's, with more than one singer on it)`);
+  const zoomAsked = zoomSamples.filter((z) => z.heard && z.zoom.zoomTo === 1.5);
+  const zoomLanded = zoomSamples.filter((z) => z.heard && z.zoom.zoomNow >= 1.45);
+  check(zoomAsked.length > 0 && zoomLanded.length > 0, `…behind the scenes the seat keeps the zoom AUTOZOOM would make: ×1.5 asked while heard in ${zoomAsked.length} readings, landed in ${zoomLanded.length}`);
+  check(zoomSamples.every((z) => z.show && z.show.pushing === false), `the show pushes nobody in on a solo stage (${zoomSamples.filter((z) => z.show && !z.show.pushing).length} of ${zoomSamples.length} readings)`);
   const autozoomOnAtS = (samples[samples.length - 1]?.songMs ?? 12500) / 1000 + 2; // the song's time when the switch went on, for the file's checks below
 
   // ---- 5. The take: the review plays through the mix; the saved file has the singer half as big again ----
@@ -541,6 +573,21 @@ try {
   }
   // The saved performance in Performances: the player, and the frames.
   await page.goto(url('/studio/performances'), { waitUntil: 'networkidle' });
+  // The takes list's ticks (16 Dec 19:23): a tick on every take, Select all, Delete selected (N) — the count follows the
+  // ticks; nothing is deleted here (the take is measured below).
+  {
+    const rows = page.locator('[data-section="takes"] [data-take]');
+    const n = await rows.count();
+    check(n >= 1 && (await page.locator('[data-delete-selected]').count()) === 0, `the takes list (${n} take) shows no Delete selected while nothing is ticked`);
+    await rows.first().locator('input.pick').check();
+    check((await rows.first().getAttribute('data-picked')) === '1' && /Delete selected \(1\)/.test(await page.locator('[data-delete-selected]').innerText()), 'a ticked take: Delete selected (1) appears');
+    await rows.first().locator('input.pick').uncheck();
+    check((await page.locator('[data-delete-selected]').count()) === 0 && (await rows.first().getAttribute('data-picked')) === '0', 'unticked: Delete selected goes with it');
+    await page.getByRole('checkbox', { name: 'Select all the takes shown' }).check();
+    check(/Delete selected \(\d+\)/.test(await page.locator('[data-delete-selected]').innerText()) && (await page.locator('[data-section="takes"] [data-take][data-picked="1"]').count()) === n, `Select all: every take ticked, Delete selected (${n})`);
+    await page.getByRole('checkbox', { name: 'Select all the takes shown' }).uncheck();
+    check((await page.locator('[data-section="takes"] [data-take][data-picked="1"]').count()) === 0 && (await page.locator('[data-delete-selected]').count()) === 0, 'Select all unticked: every tick goes');
+  }
   await page.getByRole('button', { name: /^Play CI Studio Song/ }).first().click();
   const perfVideo = page.locator('[data-perf-video]');
   await perfVideo.waitFor({ timeout: 60000 });
@@ -564,36 +611,13 @@ try {
   // The fake person's skin runs from the crown down the neck (fake-person.mjs: the head 210 tall for 160 wide, the neck under it): the chin is about 1.3 head widths under the crown.
   const chinRow = quietFrame?.head ? Math.round(quietFrame.head.y + quietFrame.head.w * 1.31) : null;
   check(chinRow !== null && chinRow < quietFrame.h * 0.75, `…the whole head in the upper three quarters, the chest below it (the chin about row ${chinRow} of ${quietFrame?.h})`);
-  // AUTOZOOM was off until the switch: in the file, from 2 s to then, the head stays one size, sung or not.
+  // A solo saved file keeps the head one size from start to end, sung or not, switch or no switch (16 Dec 19:23: the
+  // push-in is the show's with more than one singer on it; the switch went on at autozoomOnAtS and changed nothing here).
   const offFrames = withHead.filter((f) => f.at >= 2 && f.at < autozoomOnAtS - 1);
-  const offMedian = median(offFrames.map((f) => f.head.w));
-  const offSpread = offFrames.length ? Math.max(...offFrames.map((f) => Math.abs(f.head.w - offMedian) / offMedian)) : 1;
-  check(offFrames.length >= 10 && offSpread < 0.1, `AUTOZOOM off in the saved file: ${offFrames.length} frames before the switch (${autozoomOnAtS.toFixed(1)} s) keep the head one size (${offMedian} px, within ${(offSpread * 100).toFixed(0)} %)`);
-  const savedZoom = largest?.head && quietFrame?.head ? largest.head.w / quietFrame.head.w : 0;
-  check(savedZoom > 1.3 && savedZoom < 1.75 && largest.at > autozoomOnAtS - 1, `AUTOZOOM on in the saved file too: the head ${savedZoom.toFixed(2)}× as wide at ${largest?.at} s (sung, after the switch) as at ${quietFrame?.at} s (quiet)`);
-  // Smooth: the push-in takes 0.45 s and the push-out 1.1 s, eased — in the file (30 fps of the same picture) the head
-  // passes through sizes between the two around each change, never the whole way in one step. (The way out is the
-  // slower: with the test machine's camera rate — see the camera line above — the way in may land in one or two frames.)
-  const lo = quietFrame.head.w;
-  const hi = largest.head.w;
-  const between = (w) => w > lo * 1.08 && w < hi * 0.92;
-  const changes = [];
-  for (let i = 1; i < withHead.length; i++) {
-    const a = withHead[i - 1].head.w;
-    const b = withHead[i].head.w;
-    if ((a > hi * 0.92 && b < hi * 0.92) || (a < lo * 1.08 && b > lo * 1.08)) changes.push({ from: withHead[i - 1].at, to: withHead[i].at, out: a > b });
-  }
-  let inBetween = 0;
-  let outBetween = 0;
-  for (const ch of changes.slice(0, 4)) {
-    const step = ch.out ? 0.1 : 0.05;
-    for (let at = ch.from; at <= ch.to + 0.6; at += step) {
-      const f = await videoFrame(page, '[data-perf-video]', Number(at.toFixed(2)));
-      if (f?.head && between(f.head.w)) ch.out ? outBetween++ : inBetween++;
-    }
-  }
-  check(outBetween >= 3 && changes.some((c) => c.out), `the zoom glides out, eased: ${outBetween} frames caught between the two sizes on the way out (100 ms apart; ${changes.filter((c) => c.out).length} push-outs in the file)`);
-  check(inBetween >= 1 && changes.some((c) => !c.out), `…and in: ${inBetween} on the way in (50 ms apart; ${changes.filter((c) => !c.out).length} push-ins)`);
+  const onFrames = withHead.filter((f) => f.at >= autozoomOnAtS + 1);
+  const allMedian = median(withHead.map((f) => f.head.w));
+  const allSpread = withHead.length ? Math.max(...withHead.map((f) => Math.abs(f.head.w - allMedian) / allMedian)) : 1;
+  check(offFrames.length >= 10 && onFrames.length >= 10 && allSpread < 0.1, `the solo saved file keeps the head one size through the song (${withHead.length} frames: ${offFrames.length} before the Auto zoom switch at ${autozoomOnAtS.toFixed(1)} s, ${onFrames.length} after; ${allMedian} px, within ${(allSpread * 100).toFixed(0)} % — largest ${largest?.head?.w} px at ${largest?.at} s)`);
   // The file itself, for a look.
   {
     const b64 = await page.evaluate(async () => {
@@ -1058,9 +1082,10 @@ try {
     await wait(2000);
     // The phone-call microphone notice, forced (the fake microphone is full-band): the chip, and its button captures this device's own microphone anew.
     await pg.evaluate(() => { window.__svEngine.inputBand.value = 'phone'; });
-    await pg.locator('[data-phone-mic]').waitFor({ timeout: 5000 });
-    const phoneChip = await pg.locator('[data-phone-mic]').innerText();
-    check(/Phone-call microphone .*about half a second behind/.test(phoneChip), `judged a phone-call microphone, the stage bar says so: "${phoneChip.slice(0, 90)}…"`);
+    await pg.locator('[data-phone-mic]').waitFor({ state: 'attached', timeout: 5000 });
+    const phoneChip = await pg.locator('[data-phone-mic]').evaluate((el) => el.textContent ?? '');
+    check(/Phone-call microphone .*about half a second behind/.test(phoneChip), `judged a phone-call microphone, the stage bar says so (behind the caution triangle): "${phoneChip.slice(0, 90)}…"`);
+    await pg.locator('[data-cautions]').click(); // the cautions open: the notice and its button in reach
     await pg.locator('[data-phone-mic-switch]').waitFor({ timeout: 5000 });
     const gumsBefore = await pg.evaluate(() => window.__gum.length);
     await pg.locator('[data-phone-mic-switch]').click();

@@ -426,24 +426,25 @@ on its own, nothing steers the camera picture (the FaceDetector auto-frame is go
 chooses a framing (the Chest / Wide / Mid / Close / Auto presets are gone). What the singer does
 choose (Settings → Camera, the live stage's **My picture** drawer, the Studio's **Camera & zoom**
 sheet — during the song too) is one switch, **Auto zoom** (`Framing`; 24 Nov: **off** by default — the frame
-is set once and stays still and centred; on, the push-in with the voice below, and the seat following a singer who
-has shifted in their chair — the same switch, the same component, on the live stage and in the Studio). The
-voice zoom (`VOICE_ZOOM`) is two frames and never a frame that breathes with every syllable: the
-held frame is the chest-up stage frame; while the singer is heard — their meter (the engine's, 0..1
-over −60..0 dBFS of the voice after its effects) past 0.56 for 150 ms — the crop pushes in to ×1.5 on
-the face (centred 19 % down the frame), eased over 0.6 s; when they stop — the meter under 0.44 for
-1.4 s, longer than a breath, the gap between two words or a rest of a bar — it eases back out over
-1.1 s. Between the two thresholds nothing changes (hysteresis); the clocks run on the frame clock as
-well as on the meter's readings (`settle`), so a meter that reads 0 and stays there still lets the
-close-up go on time, and a meter gone silent for 3 s (the microphone closed) is a singer gone quiet.
-The seat never re-seats for the voice: the push-in is a crop of the held frame, and the frame goes
-out to everyone as the seat holds it (the stage, the show, the saved performance all carry the
-close-up). `tools/ci/studio-e2e.mjs` measures it: with Auto zoom off (the default) the fake person's
-head on the live strip and in the saved file stays one size, sung or not; switched on in the Camera & zoom
-sheet during the song, it is half as big again while a phrased fake microphone sings, the glide caught on the
-way in and out. The voice's level reaches the worker's seat with the time it was read (`feedWorker.ts voice`, the
-epoch the page and the worker share): a worker busy with the model reads a backlog of levels with their own times,
-so the push-in lands where the voice did rather than `onMs` after the backlog clears (10 Dec). The measurement and the seat were tuned on the real model's masks of real singers
+is set once and stays still and centred, and follows a singer who has shifted in their chair with one glide; on,
+the push-in with the voice below — the same switch, the same component, on the live stage and in the Studio). The
+voice zoom (`VOICE_ZOOM`, `VoiceZoom`) is two frames and never a frame that breathes with every syllable: the
+held frame is the chest-up stage frame; while the singer is heard — their meter (0..1 over −60..0 dB of the
+voice) past 0.56 for 150 ms — the picture pushes in to ×1.5 on the face (centred 19 % down the frame), eased
+over 0.6 s; when they stop — the meter under 0.44 for 1.4 s, longer than a breath, the gap between two words
+or a rest of a bar — it eases back out over 1.1 s. Between the two thresholds nothing changes (hysteresis); the
+clocks run on the frame clock as well as on the meter's readings (`settle`), so a meter that reads 0 and stays
+there still lets the close-up go on time, and a meter gone silent for 3 s (the microphone closed) is a singer gone
+quiet. **Where the push-in is applied (16 Dec 19:23, the owner's word):** never on the singer's own stage — the
+strip is small and the picture must stand still, head to chest, in every framing — and never in a solo recording;
+it is the SHOW's (`showRecorder.ts setAutozoom`: the recording, the film of a meet, the audience's picture), with
+more than one singer on the stage (a join, a meet), on whoever is heard in the mix (the bus's vocal levels, a
+`VoiceZoom` per singer, the compositor's `StagePerformer.pushIn` cropping the frame as it draws — `pushInRect`).
+The seat keeps the zoom it would make behind the scenes (`voiceState`, support). The voice's level reaches the
+worker's seat with the time it was read (`feedWorker.ts voice`, the epoch the page and the worker share): a worker
+busy with the model reads a backlog of levels with their own times (10 Dec). `tools/ci/studio-e2e.mjs` measures it:
+with Auto zoom off or on, the fake person's head on the live strip and in the solo saved file stays one size, sung or
+not, while the seat reports the ×1.5 it would make and the show reports pushing nobody in. The measurement and the seat were tuned on the real model's masks of real singers
 (the show recording's cut-outs played back as a fake camera) — the old crop re-targeted on 45 of 58
 frames and zoomed between 0.85× and 1.19× in 16 s; the seat glides once and holds. The modes differ
 in the slots alone (24 Nov: every mode's slots a fifth taller than before — the performer a fifth bigger —
@@ -852,8 +853,13 @@ shared, `UnpackedFrame`), its own audio bus on the engine's context (backing tra
 after FX, held back by the same quarter second through a DelayNode — and this device's own cut-out
 through a ring of stamped frames (`DelayedCanvas`, `pickDelayedFrame`: the frame drawn a lag ago in TIME — 16 Dec
 13:33: the ring was counted in ticks of the show's timer, eight for 250 ms at 30 a second, and on the owner's straining
-Mac the timer ran at ten a second: the picture 800 ms behind the voice, "the video 1–2 seconds behind"), so its
-picture is in step with its sound — plus every other singer's vocal as
+Mac the timer ran at ten a second: the picture 800 ms behind the voice, "the video 1–2 seconds behind") — **held the
+lag LESS the picture's own lateness** (16 Dec 19:23, `setPictureBehind`, `pictureHoldMs`: the camera's capture to its
+presentation, the cut-out's making in the worker or on the page, half a frame of standing — `localFeed.ts behindMs`,
+measured and smoothed all the while, the worker's and the page's clocks shared through `performance.timeOrigin`; a
+picture later than the lag grows the lag to it before the take, so the voice and the track wait for it — the owner's
+saved show had held the picture the whole lag on top of a 7.5-fps camera's and the model's own lateness, "the visual a
+second later than the vocal"), so its picture is in step with its sound — plus every other singer's vocal as
 it arrives — through the shared **mix bus** (`audio/mixBus.ts`, below)). In the **Studio** that is
 what a take records: one MediaRecorder on a **hand-fed video track** (`video/canvasTrack.ts`: a
 `MediaStreamTrackGenerator` that gets every frame the drawing loop draws, as a VideoFrame, where

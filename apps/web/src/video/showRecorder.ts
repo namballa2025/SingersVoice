@@ -22,6 +22,7 @@ import { LAG_MAX_MS } from './align.ts';
 import { BrandMark } from './brandMark.ts';
 import { CanvasTrack, canvasTracks } from './canvasTrack.ts';
 import { packSize, showBitrate, showSize } from './enhance.ts';
+import { VoiceZoom } from './framing.ts';
 import { StageCompositor, type StagePerformer } from './stage.ts';
 
 export { dbToGain, MIX_DB_MAX, MIX_DB_MIN } from '../audio/gain.ts';
@@ -49,6 +50,8 @@ export interface ShowRecording {
   startCtxTime: number;
   /** The picture at any moment shows this device's own sources this much earlier (they are held back to meet the others). */
   lagMs: number;
+  /** How late this device's own picture was behind its voice when the song started (localFeed.ts `behindMs`): the cut-out beside the show shows every moment this much later than the voice recorded it. */
+  pictureBehindMs: number;
   /** This singer's own cut-out, alpha-packed, recorded beside the show (join.ts): another singer's stage draws them from it. Null without a camera or where the browser cannot record it. */
   cutout: { video: Blob; mimeType: string; startCtxTime: number } | null;
 }
@@ -113,7 +116,15 @@ export function pickDelayedFrame(stamps: readonly number[], now: number, lagMs: 
 /** How many frames the ring holds: the lag's worth at the rate, and one more (a frame is written before one is read). */
 export const delayedRingSize = (lagMs: number, fps: number): number => Math.max(2, Math.round((lagMs / 1000) * fps) + 1);
 
-/** A cut-out held back by the lag in TIME: this device's singer as the others see them, in step with their vocal. */
+/** How long the own picture is held back (ms): the lag less what the picture is late by on its own, never under nothing. */
+export const pictureHoldMs = (lagMs: number, behindMs: number): number => Math.max(0, Math.round(lagMs - Math.max(0, behindMs)));
+
+/**
+ * A cut-out held back by the lag in TIME: this device's singer as the others see them, in step with their vocal. The
+ * picture comes late by itself — the camera, the cut-out's model (`behindMs`, the feed's measure; 16 Dec 19:23: the
+ * owner's picture the better part of a second behind the voice in the saved show) — so it is held back that much less
+ * than the voice: the lag less the lateness, never under nothing.
+ */
 class DelayedCanvas {
   readonly out = document.createElement('canvas');
   private ring: { canvas: HTMLCanvasElement; at: number }[] = [];
@@ -124,13 +135,20 @@ class DelayedCanvas {
     /** The lag (ms) and the rate the ring is sized for; a change takes effect on the next tick (the ring is remade). */
     public lagMs: number,
     public fps: number,
+    /** How late the picture already is by itself (ms): taken off the hold. */
+    public behindMs = 0,
   ) {}
+
+  /** What the picture is held back by (ms): the lag less its own lateness. */
+  get holdMs(): number {
+    return pictureHoldMs(this.lagMs, this.behindMs);
+  }
 
   tick(now = performance.now()): void {
     const w = this.src.width;
     const h = this.src.height;
     if (!w || !h) return;
-    const size = delayedRingSize(this.lagMs, this.fps);
+    const size = delayedRingSize(this.holdMs, this.fps);
     if (this.ring.length !== size || this.ring[0]!.canvas.width !== w || this.ring[0]!.canvas.height !== h) {
       this.ring = Array.from({ length: size }, () => {
         const c = document.createElement('canvas');
@@ -154,7 +172,7 @@ class DelayedCanvas {
     const pick = pickDelayedFrame(
       order.map((s) => s.at),
       now,
-      this.lagMs,
+      this.holdMs,
     );
     if (pick < 0) return;
     const oc = this.out.getContext('2d')!;
@@ -305,19 +323,58 @@ export class ShowRecorder {
    * shirt reads the right way round, a raised right hand is the right hand.
    */
   setPerformers(list: StagePerformer[]): void {
+    this.given = list;
     const ids = new Set(list.map((p) => p.id));
     for (const id of [...this.delayed.keys()]) if (!ids.has(id)) this.delayed.delete(id);
+    for (const id of [...this.zooms.keys()]) if (!ids.has(id)) this.zooms.delete(id);
+    // AUTOZOOM's push-in is the show's, and only with more than one singer on it (16 Dec 19:23): on whoever is heard in the mix.
+    const pushing = this.autozoom && list.length > 1;
     this.performers = list.map((p) => {
-      if (!p.isMe || p.source.kind !== 'person') return { ...p, mirror: false };
+      let z = this.zooms.get(p.id);
+      if (!z) {
+        z = new VoiceZoom();
+        this.zooms.set(p.id, z);
+      }
+      z.armed = pushing;
+      const pushIn = pushing ? () => z!.zoom() : undefined;
+      if (!p.isMe || p.source.kind !== 'person') return { ...p, mirror: false, pushIn };
       let d = this.delayed.get(p.id);
       if (!d) {
-        d = new DelayedCanvas(p.source.canvas, this.lagMs, this.fps);
+        d = new DelayedCanvas(p.source.canvas, this.lagMs, this.fps, this.pictureBehind);
         this.delayed.set(p.id, d);
       }
       const src = p.source;
-      return { ...p, mirror: false, label: p.label.replace(/^You\b/, this.youLabel ?? 'You'), source: { kind: 'person', canvas: d.out, version: src.version } };
+      return { ...p, mirror: false, pushIn, label: p.label.replace(/^You\b/, this.youLabel ?? 'You'), source: { kind: 'person', canvas: d.out, version: src.version } };
     });
     this.compositor.setPerformers(this.performers);
+  }
+  /** The performers as given (the push-in is added or taken away when AUTOZOOM is switched). */
+  private given: StagePerformer[] = [];
+  /** AUTOZOOM's push-in per singer (framing.ts VoiceZoom), fed from the mix's levels every frame. */
+  private readonly zooms = new Map<string, VoiceZoom>();
+  private autozoom = false;
+  /** AUTOZOOM (the singer's switch, Settings → Camera): the show pushes in on whoever sings — with more than one singer on it. Live. */
+  setAutozoom(on: boolean): void {
+    if (on === this.autozoom) return;
+    this.autozoom = on;
+    this.setPerformers(this.given);
+  }
+  /** Whether the show is pushing in at all right now (support, the e2e), and each singer's zoom. */
+  pushInState(): { pushing: boolean; zooms: Record<string, number> } {
+    const pushing = this.autozoom && this.given.length > 1;
+    const zooms: Record<string, number> = {};
+    for (const [id, z] of this.zooms) zooms[id] = +z.state().zoomNow.toFixed(3);
+    return { pushing, zooms };
+  }
+  /** The mix's levels into every singer's VoiceZoom (dB → the meter's 0..1 over −60..0), once per show frame. */
+  private feedZooms(): void {
+    if (!this.audio || !(this.autozoom && this.given.length > 1)) return;
+    const levels = this.audio.bus.levels().vocals;
+    const now = performance.now();
+    for (const [id, z] of this.zooms) {
+      const db = levels[id];
+      if (typeof db === 'number') z.voice(Math.max(0, Math.min(1, (db + 60) / 60)), now);
+    }
   }
 
   /** What the recording draws (tests: nobody mirrored, this device's singer behind the lag). */
@@ -546,6 +603,26 @@ export class ShowRecorder {
     return true;
   }
 
+  /**
+   * How late this device's own picture is by itself (ms; localFeed.ts `behindMs`, read at the count-in like the lag,
+   * never while a take is being recorded): the show holds the picture back the lag LESS this, so the lips land on the
+   * voice (16 Dec 19:23). A picture later than the lag wants a longer lag — the caller's `setLag(behind)` first.
+   */
+  setPictureBehind(ms: number): void {
+    const v = Math.max(0, Math.round(ms));
+    if (v === this.pictureBehind || this.recording) return;
+    this.pictureBehind = v;
+    for (const d of this.delayed.values()) d.behindMs = v;
+  }
+  private pictureBehind = 0;
+  get pictureBehindMs(): number {
+    return this.pictureBehind;
+  }
+  /** What the own picture is held back by in the show right now (ms; tests): the lag less its lateness. */
+  get pictureHoldMs(): number {
+    return pictureHoldMs(this.lag, this.pictureBehind);
+  }
+
   /** What the track in the mix is held back by right now (ms): the lag plus the round trip (tests). */
   get trackHoldMs(): number {
     return this.audio ? Math.round(this.audio.localTrack.delayTime.value * 1000) : 0;
@@ -648,7 +725,7 @@ export class ShowRecorder {
         }
       });
       const video = new Blob(this.chunks, { type: mr.mimeType });
-      if (video.size && this.startCtx !== null) out = { video, mimeType: mr.mimeType, startCtxTime: this.startCtx, lagMs: this.lagMs, cutout: null };
+      if (video.size && this.startCtx !== null) out = { video, mimeType: mr.mimeType, startCtxTime: this.startCtx, lagMs: this.lagMs, pictureBehindMs: this.pictureBehind, cutout: null };
     }
     // The cut-out beside it, stopped the same way; a cut-out without a show is nothing.
     const cut = this.cutout;
@@ -783,6 +860,7 @@ export class ShowRecorder {
     try {
       this.drawBackground(c, W, H);
       for (const d of this.delayed.values()) d.tick();
+      this.feedZooms();
       this.compositor.draw();
       c.drawImage(this.compositor.canvas, 0, 0, W, H);
       this.mark.draw(c, W, H);

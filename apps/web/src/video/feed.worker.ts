@@ -20,7 +20,7 @@
 import { EXPOSURE_EVERY_MS, Exposure, personLuma } from './enhance.ts';
 import { cameraNote, cropFactor, measureMask, plausibleHead, Seat, visiblePart, type CameraNote, type Framing, type PersonMeasure, type Picture } from './framing.ts';
 import { FrameStillness, workerStillnessContext } from './stillness.ts';
-import { alphaFromMaskPixels, drawCover, fillSoftCenterMask, MASK_H, MASK_W, MODEL_RETRY_MS, SEND_TIMEOUT_MS, TARGET_FPS, withTimeout } from './segmentCore.ts';
+import { alphaFromMaskPixels, drawCover, epochNow, fillSoftCenterMask, MASK_H, MASK_W, MODEL_RETRY_MS, SEND_TIMEOUT_MS, smooth, TARGET_FPS, withTimeout } from './segmentCore.ts';
 
 export type FeedMode = 'loading' | 'model' | 'oval' | 'off';
 export type MaskMode = 'adaptive-alpha' | 'adaptive-luma' | 'soft-center' | 'none';
@@ -57,6 +57,15 @@ export interface FeedMeta {
   /** How long the camera's own pixels have stood exactly still (ms; stillness.ts): a frozen camera, past a few seconds. */
   stillMs: number;
   stalls: number;
+  /**
+   * When this cut-out's camera frame entered the pipeline (epoch ms — `performance.timeOrigin + performance.now()`, the
+   * one clock the page and the worker share): the page reads its own lateness off it (localFeed.ts `behindMs`, 16 Dec
+   * 19:23 — the owner's picture a good part of a second behind the voice, nobody knowing where the time went).
+   */
+  inAt: number;
+  /** The model's answer time for a frame (ms, smoothed), and the whole of the worker's work on one (frame in → cut-out out). */
+  modelMs: number;
+  workMs: number;
 }
 export type FeedOut =
   | { type: 'mode'; mode: FeedMode }
@@ -71,7 +80,8 @@ export type FeedOut =
 export type FeedIn =
   | FeedInit
   | { type: 'stream'; readable: ReadableStream<VideoFrame> }
-  | { type: 'frame'; bitmap: ImageBitmap }
+  /** One camera frame from the page, with the epoch time it was read off the camera's video (FeedMeta.inAt). */
+  | { type: 'frame'; bitmap: ImageBitmap; inAt?: number }
   | { type: 'sink'; writable: WritableStream<VideoFrame> | null }
   | { type: 'pack'; on: boolean }
   /** The singer's choices (framing.ts), changed while running. */
@@ -178,6 +188,11 @@ class FeedPipeline {
   private fps = 0;
   private lastFrameAt = 0;
   private lastSentAt = 0;
+  /** The frame on its way through: when it entered (epoch ms) and when the model was asked (the worker's clock). */
+  private inAt = 0;
+  private askedAt = 0;
+  private modelMs = 0;
+  private workMs = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly person: OffscreenCanvas;
   private readonly personCtx: OffscreenCanvasRenderingContext2D;
@@ -312,10 +327,11 @@ class FeedPipeline {
         frame.close();
         continue;
       }
+      const inAt = epochNow();
       try {
         const bmp = await createImageBitmap(frame);
         frame.close();
-        this.take(bmp);
+        this.take(bmp, inAt);
       } catch {
         frame.close();
       }
@@ -331,9 +347,10 @@ class FeedPipeline {
     return true;
   }
 
-  /** One camera frame in (a bitmap this worker now owns). */
-  take(bmp: ImageBitmap): void {
+  /** One camera frame in (a bitmap this worker now owns), with the epoch time it was read off the camera. */
+  take(bmp: ImageBitmap, inAt = epochNow()): void {
     if (!this.running) return bmp.close();
+    this.inAt = inAt;
     this.stillness.sample(bmp, bmp.width, bmp.height, performance.now());
     if (this.mode === 'model' && this.seg) void this.sendToModel(bmp);
     else {
@@ -343,15 +360,16 @@ class FeedPipeline {
   }
 
   /** A frame straight from the page (no stream): paced like the stream's. */
-  takePaced(bmp: ImageBitmap): void {
+  takePaced(bmp: ImageBitmap, inAt?: number): void {
     if (!this.wantFrame()) return bmp.close();
-    this.take(bmp);
+    this.take(bmp, inAt);
   }
 
   private async sendToModel(bmp: ImageBitmap): Promise<void> {
     const seg = this.seg!;
     this.busy = true;
     this.sent = bmp;
+    this.askedAt = performance.now();
     const answered = seg.send({ image: bmp }).then(
       () => true,
       () => true,
@@ -382,6 +400,7 @@ class FeedPipeline {
   private sent: ImageBitmap | null = null;
 
   private drawModel(r: SegResults): void {
+    if (this.askedAt) this.modelMs = smooth(this.modelMs, performance.now() - this.askedAt);
     const mask = this.buildAlphaMask(r.segmentationMask);
     const c = this.personCtx;
     const { width, height } = this.o;
@@ -534,7 +553,8 @@ class FeedPipeline {
       else packedBitmap = this.packed.transferToImageBitmap();
     }
     const person = this.framed.transferToImageBitmap();
-    const meta: FeedMeta = { frame: this.frame, fps: this.fps, mode: this.mode, maskMode: this.maskMode, coverage: this.coverage, note: this.note, seatState: this.seat.state(now), gain, measure: this.measureKey, stillMs: this.stillness.stillFor(now), stalls: this.stalls };
+    this.workMs = smooth(this.workMs, epochNow() - this.inAt);
+    const meta: FeedMeta = { frame: this.frame, fps: this.fps, mode: this.mode, maskMode: this.maskMode, coverage: this.coverage, note: this.note, seatState: this.seat.state(now), gain, measure: this.measureKey, stillMs: this.stillness.stillFor(now), stalls: this.stalls, inAt: this.inAt, modelMs: Math.round(this.modelMs), workMs: Math.round(this.workMs) };
     post({ type: 'frame', person, packed: packedBitmap, meta }, packedBitmap ? [person, packedBitmap] : [person]);
   }
 
@@ -624,7 +644,7 @@ self.onmessage = (e: MessageEvent<FeedIn>) => {
         void pipeline?.consume(m.readable);
         break;
       case 'frame':
-        if (pipeline) pipeline.takePaced(m.bitmap);
+        if (pipeline) pipeline.takePaced(m.bitmap, m.inAt);
         else m.bitmap.close();
         break;
       case 'sink':

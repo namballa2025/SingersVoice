@@ -1084,9 +1084,27 @@ button.chip.pick[aria-pressed='true'] {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+/* A tick before the thumb (the takes list: Delete selected). */
+.item.pickable {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+.item.picked {
+  border-color: var(--brand);
+}
+.pick {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
 @media (max-width: 560px) {
   .item.wide-actions {
     grid-template-columns: auto minmax(0, 1fr);
+  }
+  .item.wide-actions.pickable {
+    grid-template-columns: auto auto minmax(0, 1fr);
   }
   .item.wide-actions .actions {
     grid-column: 1 / -1;

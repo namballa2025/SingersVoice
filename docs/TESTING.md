@@ -295,10 +295,15 @@ file (frame by frame, through the Performances player):
 
 - **AUTOZOOM** (`video/framing.ts`): off by default — the seat frames the singer and holds, and the head on the
   strip stays one size (within 8 %) sung or not through the first stretch of the song; switched on in the Camera &
-  zoom sheet during the song, the picture pushes in on the face while they are heard (the head ×1.5), eased over
-  0.6 s, and after a real break (1.4 s under the threshold) eases back out over 1.1 s. The e2e sees the singer heard
-  and not heard with the phrases, the head half as big again while heard once the switch is on, and in the 30 fps
-  file both: one head size until the switch, then the glide caught between the two sizes on the way in and out.
+  zoom sheet during the song, the singer's own strip STILL holds the head one size (16 Dec 19:23: the push-in is the
+  show's, with more than one singer on it — a join, a meet; never the performer's own screen), while the seat reports
+  the ×1.5 it would make behind the scenes (the worker's seat through `__svFeed.ping()`) and the show reports pushing
+  nobody in (`__svShow.pushInState()`); the solo saved file keeps the head one size from start to end. The e2e sees
+  the singer heard and not heard with the phrases all the same.
+- **The cautions folded** (`components/Cautions.tsx`): the camera note ("Sit back a little") is on the bar but out of
+  sight behind one orange triangle (`[data-cautions]`); a tap opens it in place, a second tap closes it, left open it
+  closes by itself within a few seconds. §8's phone-call notice is read behind the fold and its button reached by
+  opening it.
 - **The Camera & zoom button during the song**: the sheet opens with the *Auto zoom* switch (off); on reaches the feed live.
 - **The Sound sheet**: *Preview my voice* opens the microphone through the preset into the ears; three presets tried
   with the preview on — it stays on, nothing restarts, no new capture; *Stop preview*; *Save my sound* writes

@@ -8,6 +8,7 @@ import {
   AuthExpiredError,
   fetchProfile,
   googleConfigured,
+  loadGis,
   loadStoredToken,
   requestToken,
   revokeToken,
@@ -126,16 +127,30 @@ export const RENEW_RETRY_MS = 2 * 60_000;
 /** Set by a stage while a take runs: no renewal popup until it is over. */
 export const renewHeld = signal(false);
 let renewTriedAt = 0;
-/** Whether a renewal is due: a token with `aheadMs` or less to live, no try within `RENEW_RETRY_MS`. No token at all is the Reconnect button's (an explicit sign-in). */
+/**
+ * Whether a renewal is due: a token with `aheadMs` or less to live, no try within `RENEW_RETRY_MS`. No token at all
+ * (null) is the Reconnect button's — a session never signed in; a signed-in session whose stored token has run out
+ * (the app opened again hours later; 16 Dec 19:23, the owner's log: "session expired" twice at load, then "tap once
+ * more") passes 0, and is renewed at the first tap like any other.
+ */
 export function shouldRenew(leftMs: number | null, lastTryAt: number, now: number, aheadMs = RENEW_AHEAD_MS): boolean {
   if (leftMs === null) return false;
   if (leftMs > aheadMs) return false;
   return now - lastTryAt >= RENEW_RETRY_MS;
 }
+/** How long the session's token has to live (ms): 0 for a signed-in session whose token has run out, null without a session. */
+export function tokenLeftMs(t: GoogleToken | null, prof: Profile | null, now = Date.now()): number | null {
+  if (t) return t.expiresAt - now;
+  return prof?.mode === 'drive' ? 0 : null;
+}
+/** A signed-in session whose stored token ran out, not yet renewed: the first tap renews it quietly — no "expired" toast until then. */
+export function renewPendingAtTap(): boolean {
+  return mode.value === 'drive' && profile.value?.mode === 'drive' && token.value === null && renewTriedAt === 0 && !renewHeld.value;
+}
 export async function renewIfDue(from: string): Promise<boolean> {
   if (mode.value !== 'drive' || busy.value || renewHeld.value) return false;
   const t = token.value;
-  if (!shouldRenew(t ? t.expiresAt - Date.now() : null, renewTriedAt, Date.now())) return false;
+  if (!shouldRenew(tokenLeftMs(t, profile.value), renewTriedAt, Date.now())) return false;
   renewTriedAt = Date.now();
   try {
     await reconnect({ quiet: true });
@@ -149,6 +164,9 @@ export async function renewIfDue(from: string): Promise<boolean> {
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
   document.addEventListener('pointerdown', () => void renewIfDue('tap'), true);
   document.addEventListener('keydown', () => void renewIfDue('key'), true);
+  // Google's sign-in library in hand from the start of a signed-in session: the renewal at the first tap can only open
+  // Google's window within that tap, and a script fetched in between is longer than a tap (19:23: "tap once more").
+  if (googleConfigured && mode.value === 'drive' && typeof document.createElement === 'function') void loadGis().catch(() => undefined);
 }
 
 export function continueOnDevice(): void {
@@ -182,7 +200,9 @@ export async function withProvider<T>(fn: (p: StorageProvider) => Promise<T>): P
   } catch (e) {
     if (e instanceof AuthExpiredError) {
       needsReconnect.value = true;
-      toast('Google Drive session expired', 'warn', 8000, { label: 'Reconnect', onClick: () => void reconnect().catch((err) => toast(String(err), 'error')) });
+      // A stored token that ran out while the app was closed is renewed quietly at the first tap (renewIfDue): no toast
+      // for that at load; the toast is for a session that died in use, or a renewal that failed (16 Dec 19:23).
+      if (!renewPendingAtTap()) toast('Google Drive session expired', 'warn', 8000, { label: 'Reconnect', onClick: () => void reconnect().catch((err) => toast(String(err), 'error')) });
     }
     throw e;
   }

@@ -13,9 +13,11 @@
  * pipeline runs here, as it always did.
  */
 import { AlphaPacker } from './alphaPack.ts';
+import { cameraGiven } from './camera.ts';
 import { EXPOSURE_EVERY_MS, Exposure, isComputer, PACK_HEIGHT, PACK_WIDTH, personLuma } from './enhance.ts';
 import { FeedWorkerLink, feedWorkerSupported, type FeedMeta } from './feedWorker.ts';
 import { cameraNote, cropFactor, measureMask, plausibleHead, Seat, visiblePart, type CameraNote, type Framing, type PersonMeasure, type Picture, type SeatState } from './framing.ts';
+import { epochNow, smooth } from './segmentCore.ts';
 import { PersonSegmenter, type SegmenterMode } from './segmenter.ts';
 import type { PerformerSource } from './stage.ts';
 import { FrameStillness, pageStillnessContext } from './stillness.ts';
@@ -164,6 +166,19 @@ export class LocalFeed {
   /** Frames the camera presented in the last second (0 where the browser gives no frame callbacks), for the strip's camera line. */
   cameraFps = 0;
   private framesAtSample = 0;
+  /**
+   * How late the picture is (16 Dec 19:23 — the owner: "the visual shows up 1 second later than the vocal", on the stage
+   * and in the saved show), in parts, each smoothed: `camMs` the camera's own — the frame's capture to its presentation
+   * (the browser's frame callback says when it was captured; null where it says nothing — Safari); `pipeMs` the cut-out's
+   * making — the frame read off the camera to its cut-out drawn here (the worker's or the page's model, the framing,
+   * the handover); `modelMs` the model's part of that. `behindMs` adds the half-frame a cut-out stands before the next one
+   * (at 8 a second, 60 ms). The show's recording holds the picture back that much less than the voice (showRecorder.ts),
+   * and the stage's camera line says it, so a slow camera or model is seen for what it is.
+   */
+  camMs: number | null = null;
+  pipeMs = 0;
+  modelMs = 0;
+  workMs = 0;
   /** The stage frame, set from the measured head and held (`framing.ts`). */
   readonly seat = new Seat(W, H);
   /** The singer's picture: cut out of their room, or the camera picture as it is (framing.ts). */
@@ -241,7 +256,7 @@ export class LocalFeed {
       );
     };
     this.video.srcObject = stream;
-    this.onEvent?.('attached', { track: stream.getVideoTracks()[0]?.label ?? '', useModel, worker: this.workerOn });
+    this.onEvent?.('attached', { track: stream.getVideoTracks()[0]?.label ?? '', useModel, worker: this.workerOn, given: cameraGiven(stream) });
     this.video.play().then(
       () => this.onEvent?.('played', { reason: 'attach' }),
       (e: unknown) => this.onEvent?.('play refused', { reason: 'attach', error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) }),
@@ -291,6 +306,7 @@ export class LocalFeed {
       clearInterval(this.timer);
       this.workerOn = false;
       (this as { segmenter: PersonSegmenter | SegmenterFacade }).segmenter = this.own;
+      this.seat.heldElsewhere = false;
       link.stop();
       this.link = null;
       this.workerInit = '';
@@ -344,9 +360,10 @@ export class LocalFeed {
     const link = this.link;
     if (!link || this.inflight >= 2 || this.video.readyState < 2 || !this.video.videoWidth) return;
     this.inflight++;
+    const inAt = epochNow();
     createImageBitmap(this.video).then(
       (bmp) => {
-        if (this.link === link) link.frame(bmp);
+        if (this.link === link) link.frame(bmp, inAt);
         else bmp.close();
       },
       () => undefined,
@@ -379,11 +396,15 @@ export class LocalFeed {
     }
     this.facade.frame = meta.frame;
     this.facade.fps = meta.fps;
+    if (meta.inAt > 0) this.pipeMs = smooth(this.pipeMs, Math.max(0, Math.min(5000, epochNow() - meta.inAt)));
+    this.modelMs = meta.modelMs;
+    this.workMs = meta.workMs;
     this.facade.maskMode = meta.maskMode;
     this.facade.maskCoverage = meta.coverage;
     this.facade.stalls = meta.stalls;
     this.exposure.gain = meta.gain;
     this.workerSeatState = meta.seatState;
+    this.seat.heldElsewhere = meta.seatState === 'held'; // the page's seat keeps the zoom AUTOZOOM would make on the worker's frame (support)
     if (meta.note !== this.note) {
       this.note = meta.note;
       this.onNote?.(meta.note);
@@ -438,6 +459,10 @@ export class LocalFeed {
   private watch(track: MediaStreamTrack | null): void {
     this.watchGen++;
     this.framesSeen = 0;
+    this.camMs = null;
+    this.pipeMs = 0;
+    this.modelMs = 0;
+    this.workMs = 0;
     this.framesAtSample = 0;
     this.cameraFps = 0;
     this.lastFrameAt = 0;
@@ -475,14 +500,28 @@ export class LocalFeed {
 
   /** One callback per frame the video presents (requestVideoFrameCallback, where the browser has it): the proof that frames flow. */
   private armFrameCallback(gen: number): void {
-    const v = this.video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
+    const v = this.video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, md?: { captureTime?: number }) => void) => number };
     if (typeof v.requestVideoFrameCallback !== 'function') return;
-    v.requestVideoFrameCallback(() => {
+    v.requestVideoFrameCallback((now, md) => {
       if (gen !== this.watchGen) return;
       this.framesSeen++;
       this.lastFrameAt = performance.now();
+      // The camera's own lateness: the frame's capture (the browser's word, on the page's clock) to its presentation.
+      if (typeof md?.captureTime === 'number' && md.captureTime > 0 && now >= md.captureTime) this.camMs = smooth(this.camMs ?? 0, Math.min(2000, now - md.captureTime));
       this.armFrameCallback(gen);
     });
+  }
+
+  /** How late the picture is, all told (ms): the camera's part (where known), the cut-out's making, and half a frame of standing. */
+  get behindMs(): number {
+    const fps = this.workerOn ? this.facade.fps : this.own.fps;
+    return Math.round((this.camMs ?? 0) + this.pipeMs + (fps > 0.5 ? 500 / fps : 0));
+  }
+
+  /** The picture's timing for the session log: the camera's rate, the cut-out's rate, where the time goes. */
+  report(): { camFps: number; fps: number; camMs: number | null; pipeMs: number; modelMs: number; workMs: number; behindMs: number; pipeline: 'worker' | 'page'; streamed: boolean } {
+    const fps = this.workerOn ? this.facade.fps : this.own.fps;
+    return { camFps: this.cameraFps, fps: Math.round(fps * 10) / 10, camMs: this.camMs === null ? null : Math.round(this.camMs), pipeMs: Math.round(this.pipeMs), modelMs: Math.round(this.modelMs), workMs: Math.round(this.workMs), behindMs: this.behindMs, pipeline: this.pipeline, streamed: this.streamed };
   }
 
   /** How long the camera's pixels have stood exactly still (ms): the worker's word, or the page's own reading. */
@@ -593,10 +632,12 @@ export class LocalFeed {
     const model = this.segmenter.mode === 'model' ? 'model' : this.segmenter.mode === 'oval' ? 'silhouette' : this.segmenter.mode === 'loading' ? 'loading' : 'off';
     const cut = `${this.picture === 'camera' ? `camera picture (${model})` : `cut-out ${model}`}${this.workerOn ? ' (worker)' : ''} · frame ${this.seat.framing === 'follow' ? 'follows' : this.seat.framing === 'voice' ? 'on the voice' : 'still'}`;
     const frames = this.framesSeen > 0 ? `camera ${this.cameraFps} fps` : 'camera (frames not told)';
+    const fps = this.workerOn ? this.facade.fps : this.own.fps;
+    const late = fps > 0.5 ? ` · picture ${Math.round(fps)} fps, ${this.behindMs} ms behind` : '';
     const lift = this.exposure.lift >= 3 ? ` · lifted +${this.exposure.lift}%` : '';
     const stillMs = Math.max(this.stillSince ? performance.now() - this.stillSince : 0, this.pixelsStillMs);
     const still = stillMs ? ` · picture still ${Math.round(stillMs / 1000)} s` : '';
-    return `${frames} · ${cut}${lift}${still}`;
+    return `${frames}${late} · ${cut}${lift}${still}`;
   }
 
   /**
@@ -633,6 +674,11 @@ export class LocalFeed {
     this.measureLuma(now);
     const gain = this.exposure.step();
     if (this.own.frame === this.lastSeg && !this.seat.moving(now) && gain === this.lastGain) return; // nothing new to draw
+    if (this.own.frame !== this.lastSeg && this.own.inAt > 0) {
+      this.pipeMs = smooth(this.pipeMs, Math.max(0, Math.min(5000, epochNow() - this.own.inAt)));
+      this.modelMs = this.own.modelMs;
+      this.workMs = this.pipeMs;
+    }
     this.lastSeg = this.own.frame;
     this.lastGain = gain;
     const r = visiblePart(this.seat.crop(now), W, H); // the crop may reach past the camera picture: that part stays transparent
@@ -681,6 +727,11 @@ export class LocalFeed {
     }
     this.packedStreamRemote = null;
     return this.packer.start(this.canvas, this.maskCanvas, 15);
+  }
+
+  /** Support / tests: the voice's clocks and the zoom AUTOZOOM would make — the picture never takes it (16 Dec 19:23) — as this page's seat keeps them, on this page's clock (the worker's seat keeps its own, seconds behind on a starved device). */
+  voiceState(now = performance.now()): ReturnType<Seat['voiceState']> {
+    return this.seat.voiceState(now);
   }
 
   /** Support / tests: the worker's canvases as they stand (null when the page runs the pipeline). */

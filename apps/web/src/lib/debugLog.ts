@@ -179,8 +179,15 @@ let unwatch: Array<() => void> = [];
  * SNAPSHOT_MS while the microphone is open; the file written every FLUSH_S meanwhile. `extra` adds the stage's own
  * figures to each snapshot (the show's mix levels, the song's position).
  */
+/** The stage's own figures for each snapshot, set by whoever holds the stage (a meet's room: the mix, the picture's timing) — or given to `watch`. */
+let extraFn: (() => Record<string, unknown>) | null = null;
+export function setExtra(fn: (() => Record<string, unknown>) | null): void {
+  extraFn = fn;
+}
+
 export function watch(engine: AudioEngine, extra?: () => Record<string, unknown>): void {
   unwatchEngine();
+  extraFn = extra ?? null;
   unwatch = [
     watchSignal('mic', engine.micOpen),
     watchSignal('micInfo', engine.inputInfo),
@@ -209,8 +216,8 @@ export function watch(engine: AudioEngine, extra?: () => Record<string, unknown>
   // was invisible — the track and this singer's voice read ten times a second, the loudest kept for the snapshot.
   let peak = { track: -100, me: -100 };
   const peakTimer = setInterval(() => {
-    if (!extra || !engine.micOpen.peek()) return;
-    const m = extra().mix as { track?: number; vocals?: { me?: number } } | null | undefined;
+    if (!extraFn || !engine.micOpen.peek()) return;
+    const m = extraFn().mix as { track?: number; vocals?: { me?: number } } | null | undefined;
     if (!m) return;
     peak = { track: Math.max(peak.track, m.track ?? -100), me: Math.max(peak.me, m.vocals?.me ?? -100) };
   }, 100);
@@ -232,8 +239,8 @@ export function watch(engine: AudioEngine, extra?: () => Record<string, unknown>
       gate: g ? { floor: g.floorDb, gain: g.gainDb, voiced: g.voiced, singRef: g.singRef, noise: g.noiseDb, ns: g.nsDb, steady: g.steady, band: Math.round(g.bandRatio * 1000) / 1000, opened: g.openedBy } : null,
       rec: engine.recorder ? { recording: engine.recorder.recording, gaps: engine.recorder.discontinuities.peek().length } : null,
       player: engine.player ? { playing: engine.player.playing, posMs: Math.round(engine.player.positionMs()) } : null,
-      ...(extra ? extra() : {}),
-      ...(extra ? { mixPeak } : {}),
+      ...(extraFn ? extraFn() : {}),
+      ...(extraFn ? { mixPeak } : {}),
     });
   };
   watchTimer = setInterval(snap, SNAPSHOT_MS);
@@ -252,4 +259,4 @@ export function unwatchEngine(): void {
   flushTimer = undefined;
 }
 
-export const debugLog = { log, save, list, read, remove, text, state, install, watch, unwatchEngine, sessionName };
+export const debugLog = { log, save, list, read, remove, text, state, install, watch, setExtra, unwatchEngine, sessionName };

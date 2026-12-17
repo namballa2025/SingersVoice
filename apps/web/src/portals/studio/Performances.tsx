@@ -9,8 +9,9 @@
  *   chapter files, are listed the same way.)
  * - Your takes: your own Studio takes, Temp or kept.
  *
- * Deleting is plain: a Delete on every row, and Delete all for a whole section — the files go from
- * your Drive for good (never the trash), and a meet performance is unlisted for everyone in the meet.
+ * Deleting is plain: a Delete on every row, a tick on every take with Delete selected for the ticked ones (16 Dec
+ * 19:23), and Delete all for a whole section — the files go from your Drive for good (never the trash), and a meet
+ * performance is unlisted for everyone in the meet.
  */
 import { formatMs, joinPath, singersLine, type JoinInvite, type MeetPerformance } from '@singersvoice/protocol';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -75,6 +76,19 @@ export function Performances() {
     [list, showIds, me],
   );
   const takes = (list ?? []).filter((p) => !showIds.has(p.performanceId) && !p.chapter && !p.chapters?.length).filter((p) => filter === 'all' || p.state === filter);
+  /** Takes ticked for a Delete selected (16 Dec 19:23 — the owner deleted twenty-three one by one): the ticks live in the list as shown, so a take gone or filtered out is unticked. */
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const shownIds = new Set(takes.map((p) => p.performanceId));
+  const pickedShown = [...picked].filter((id) => shownIds.has(id));
+  const allPicked = takes.length > 0 && pickedShown.length === takes.length;
+  const togglePick = (id: string, on: boolean) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const pickAll = (on: boolean) => setPicked(on ? new Set(takes.map((p) => p.performanceId)) : new Set());
   const songShows = useMemo(() => [...(shows ?? []), ...ownFilms].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [shows, ownFilms]);
 
   const share = async (title: string, url: string | null) => {
@@ -153,7 +167,7 @@ export function Performances() {
   const deleteRows = async (rows: { id: string; show: boolean }[], what: string) => {
     if (!rows.length) return;
     const one = rows.length === 1;
-    if (!confirm(one ? `Delete ${what} permanently? The file is removed from your Drive — this cannot be undone.` : `Delete all ${rows.length} ${what} permanently? The files are removed from your Drive — this cannot be undone.`)) return;
+    if (!confirm(one ? `Delete ${what} permanently? The file is removed from your Drive — this cannot be undone.` : `Delete ${what === 'selected takes' ? 'the' : 'all'} ${rows.length} ${what} permanently? The files are removed from your Drive — this cannot be undone.`)) return;
     setDeleting({ id: null, done: 0, total: rows.length });
     let failed = 0;
     for (const [i, r] of rows.entries()) {
@@ -308,7 +322,18 @@ export function Performances() {
           <div class="row between">
             <h3 style="margin:0">Your takes</h3>
             <span class="row" style="gap:8px">
-              {takes.length > 1 && (
+              {takes.length > 0 && (
+                <label class="row small" style="gap:6px;cursor:pointer" title="Tick every take shown">
+                  <input class="pick" type="checkbox" checked={allPicked} aria-label="Select all the takes shown" onChange={(e) => pickAll((e.currentTarget as HTMLInputElement).checked)} />
+                  Select all
+                </label>
+              )}
+              {pickedShown.length > 0 && (
+                <button class="btn sm danger" disabled={deleting !== null} data-delete-selected aria-label={`Delete the ${pickedShown.length} selected takes`} onClick={() => void deleteRows(takes.filter((x) => picked.has(x.performanceId)).map((x) => ({ id: x.performanceId, show: false })), pickedShown.length === 1 ? `"${takes.find((x) => x.performanceId === pickedShown[0])?.trackTitle ?? 'this take'}"` : 'selected takes').then(() => setPicked(new Set()))}>
+                  <IcTrash size={14} /> Delete selected ({pickedShown.length})
+                </button>
+              )}
+              {takes.length > 1 && pickedShown.length === 0 && (
                 <button class="btn sm danger" disabled={deleting !== null} aria-label={`Delete all ${takes.length} takes shown`} onClick={() => void deleteRows(takes.map((x) => ({ id: x.performanceId, show: false })), filter === 'all' ? 'takes' : filter === 'kept' ? 'kept takes' : 'Temp takes')}>
                   <IcTrash size={14} /> Delete all ({takes.length})
                 </button>
@@ -338,7 +363,8 @@ export function Performances() {
           )}
           <div class="list">
             {takes.map((p) => (
-              <div class="item wide-actions" key={p.performanceId} data-take={p.performanceId}>
+              <div class={`item wide-actions pickable${picked.has(p.performanceId) ? ' picked' : ''}`} key={p.performanceId} data-take={p.performanceId} data-picked={picked.has(p.performanceId) ? '1' : '0'}>
+                <input class="pick" type="checkbox" checked={picked.has(p.performanceId)} aria-label={`Select ${p.trackTitle}`} onChange={(e) => togglePick(p.performanceId, (e.currentTarget as HTMLInputElement).checked)} />
                 <button class="thumb" style={{ cursor: 'pointer', border: 0, color: 'inherit', background: p.state === 'temp' ? 'linear-gradient(135deg,#5a3a10,#8a5a1a)' : undefined }} aria-label={`Play ${p.trackTitle}`} onClick={() => setOpen(p)}>
                   <IcPlay size={20} />
                 </button>

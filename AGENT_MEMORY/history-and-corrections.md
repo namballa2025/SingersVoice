@@ -1,6 +1,24 @@
 # History: bugs, misunderstandings, corrections, outstanding
 
-Updated 10 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
+Updated 16 Dec 2026. Newest first. Each entry: what was wrong → what was done → what proves it.
+
+## 16 Dec 2026, 19:23 — Trial 15: "damn good" audio; the picture a second behind the voice; the karaoke video cut; AUTOZOOM only in the show
+- The owner: the audio good → `restore/RP_AudioGood_16DEC` (d5ad3d8). The picture "1 second later than the vocal" on
+  the stage and in the saved show; the karaoke video's bottom under the stage strip in a window not full screen and on
+  the phone; the takes deleted one by one (a tick and Delete selected asked for); the cautions on the stage all the
+  time (an orange triangle asked for: tap to read, closed after 5 s or a tap); AUTOZOOM never on the performer's own
+  screen, in the published output only with more than one performer.
+- Read (`audio-modes.md` "16 Dec 2026, 19:23"): the saved show's picture moved 7–8 times a second — the cut-out
+  pipeline at half its target on the Mac (a 1080p USB camera at 7.5 fps, or a slow model: the next log says which);
+  and the show held the picture back the whole lag on top of its own lateness, so the lips trailed the voice by all
+  of it.
+- Done: the lateness measured on every device (camera, pipeline, model, the standing frame) and logged; the show holds
+  the picture back the lag LESS it (and grows the lag to it when it is more); the camera asked for 24+ fps before its
+  size; AUTOZOOM moved into the show's compositor, with more than one singer only; the karaoke video sized to its row;
+  the cautions folded; Select all / Delete selected; the expired stored token renewed at the first tap, quietly.
+- Correction of 13:33: the time-based picture delay was right as far as it went — it held the picture the lag in time —
+  but the lag was the wrong amount: the picture was late already by the camera and the model, and nobody measured it.
+- Not verifiable here: the owner's camera and Mac (the figures come with the next log), the iPhone (no WebKit).
 
 ## 16 Dec 2026, 18:14 — CI red on three pushes: the levels reset undid an imported sound file
 - The owner's GitHub mail: "CI: All jobs have failed". The run: `tracks-e2e` §7 — bob imported alice's shared sound and

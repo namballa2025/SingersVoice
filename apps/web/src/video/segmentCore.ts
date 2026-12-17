@@ -113,6 +113,12 @@ export function drawCover(c: Canvas2D, source: CanvasImageSource, w: number, h: 
   c.drawImage(source, r.sx, r.sy, r.sw, r.sh, 0, 0, w, h);
 }
 
+/** The one clock the page and its workers share (epoch ms): each has a `performance.now()` of its own origin. */
+export const epochNow = (): number => performance.timeOrigin + performance.now();
+
+/** A reading smoothed into a running figure (one part new in five): the pipeline's times, read every frame. */
+export const smooth = (prev: number, next: number): number => (prev ? prev * 0.8 + next * 0.2 : next);
+
 export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('timeout')), ms);

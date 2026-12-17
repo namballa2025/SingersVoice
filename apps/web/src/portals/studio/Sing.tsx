@@ -14,6 +14,7 @@ import { FxPanel, PresetChips } from '../../components/FxPanel.tsx';
 import { IcCamera, IcCameraOff, IcDownload, IcFlip, IcHeadphones, IcHome, IcImage, IcPause, IcPlay, IcShare, IcSkipBack, IcSliders, IcStop, IcTv, IcZoom } from '../../components/icons.tsx';
 import { KaraokeVideo } from '../../components/KaraokeVideo.tsx';
 import { CueDeck, LyricsPanel } from '../../components/LyricsPanel.tsx';
+import { Cautions } from '../../components/Cautions.tsx';
 import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice, SilentMicNotice, QuietMicNotice } from '../../components/MicStatus.tsx';
 import { EarsDelayNote, EarsLevel, EarsTrack, ListeningChip, ListeningChoice, MixBalance } from '../../components/MixBalance.tsx';
 import { SeekBar } from '../../components/SeekBar.tsx';
@@ -342,8 +343,10 @@ export function Sing(props: { id?: string; joinId?: string }) {
     feed.onNote = (n) => setCamNote(n);
     feed.attach(camOn ? camStream : null, true);
   }, [camStream, camOn]);
-  // My picture and AUTOZOOM choices reach the feed live; my meter reaches the seat once the take runs (the push-in follows it only with AUTOZOOM on).
+  // My picture and AUTOZOOM choices reach the feed live; my meter reaches the seat once the take runs (whether I am heard: the
+  // camera note, support). The push-in itself is the show's — with more than one singer on it (a join); never my own stage (16 Dec 19:23).
   useEffect(() => feed.setLook(app.picture, app.framing), [app.picture, app.framing]);
+  useEffect(() => show.setAutozoom(app.framing === 'voice'), [app.framing]);
   useEffect(() => {
     const level = engineRef.current?.recorder?.level;
     if (!level || !(phase === 'playing' || phase === 'countdown' || phase === 'paused')) return;
@@ -431,7 +434,7 @@ export function Sing(props: { id?: string; joinId?: string }) {
       const engine = engineRef.current ?? getEngine();
       engineRef.current = engine;
       (window as unknown as { __svEngine?: AudioEngine }).__svEngine = engine; // support / e2e hook
-      debugLog.watch(engine, () => ({ mix: show.mixLevels(), phase: phaseRef.current, tMs: Math.round(tMs.value) }));
+      debugLog.watch(engine, () => ({ mix: show.mixLevels(), phase: phaseRef.current, tMs: Math.round(tMs.value), cam: app.cameraOn ? feed.report() : null }));
       debugLog.log('take', { start: true, mode: props.joinId ? 'join' : 'offline', joinId: props.joinId ?? null, join: join ? { slot: join.slot, singers: join.invite.layers.length, owner: join.invite.ownerName } : false, track: loaded.track.title, countIn: app.countIn, preset: audio.activePresetId, monitor: audio.monitor, backingGain: audio.backingGain, monitorDb: audio.monitorDb, output: app.output, echoCancel: app.echoCancel, trackDb: app.trackDb, vocalDb: app.vocalDb, storage: profile.value?.mode ?? null, cameraOn: app.cameraOn });
       await engine.resume(); // inside the tap gesture
       await openMicWithCamera(engine, camera); // on iOS the camera comes with it: one capture per page there
@@ -485,6 +488,13 @@ export function Sing(props: { id?: string; joinId?: string }) {
       engine.recorder?.annotate({ originCtxTime: takeOrigin.current });
       void recStart;
 
+      // The picture is late by itself — the camera, the cut-out's model (feed.behindMs, measured; 16 Dec 19:23: the owner's
+      // lips the better part of a second behind the voice in the saved show): the show holds my picture back that much
+      // less than my voice, and the lag grows to the lateness where it is more, so the lips land on the voice.
+      const behindMs = app.cameraOn ? feed.behindMs : 0;
+      show.setLag(behindMs);
+      show.setPictureBehind(behindMs);
+      debugLog.log('show', { lagMs: show.lagMs, pictureBehindMs: show.pictureBehindMs, pictureHoldMs: show.pictureHoldMs, cam: feed.report() });
       // The show (my cut-out on the stage, with the mix) records from a second before the kickstart: nothing of the first beat is lost
       // to the recorder starting, and the count-in is not in the file — my voice enters its mix at the kickstart (armVocalAt).
       show.start(engine, t0);
@@ -672,9 +682,10 @@ export function Sing(props: { id?: string; joinId?: string }) {
       const rec = await show.stop();
       const video = rec?.video ?? null;
       const videoOffsetMs = rec ? (rec.startCtxTime - origin) * 1000 - rec.lagMs : null;
-      // My cut-out beside the show: its frames are live (not held back like the show's own picture), so its offset carries no lag.
+      // My cut-out beside the show: its frames are live (not held back like the show's own picture), so its offset carries no lag —
+      // only the picture's own lateness (frame 0 shows the moment that much before the recorder's first frame).
       const cutout = rec?.cutout?.video ?? null;
-      const cutoutOffsetMs = rec?.cutout ? Math.round((rec.cutout.startCtxTime - origin) * 1000) : null;
+      const cutoutOffsetMs = rec?.cutout ? Math.round((rec.cutout.startCtxTime - origin) * 1000 - rec.pictureBehindMs) : null;
       layers?.sync(0, 0, false);
       releaseMicAfterSong(engine); // iOS: parked for the next song (no second prompt); elsewhere closed
       await keepAwake(false);
@@ -798,28 +809,31 @@ export function Sing(props: { id?: string; joinId?: string }) {
               joining {singersLine(join.invite.layers)} · you are singer {stageSlot}
             </span>
           )}
-          <PhoneMicNotice
-            engine={engine}
-            onPicked={() => {
-              if (engine?.micOpen.value) void openMicWithCamera(engine, camera).catch((e) => toast(errorText(e), 'error'));
-            }}
-            onOpenSound={() => setFxOpen(true)}
-          />
-          <NoisyMicNotice engine={engine} />
-          <SilentMicNotice engine={engine} />
-          <QuietMicNotice engine={engine} />
           {phase === 'countdown' && app.countIn && (
             <span class="chip ok" data-count-along>
               Say 3 · 2 · 1 with the clicks — that times your earphones for the recording
             </span>
           )}
-          {camOn && camNote && (
-            <span class="chip warn" data-cam-note={camNote}>
-              {camNote === 'top' ? 'Tilt your camera up a little — the top of your head is out of its picture' : camNote === 'close' ? 'Sit back a little — the stage shows what your camera sees' : 'Come a little closer to the camera'}
-            </span>
-          )}
+          {/* The cautions, folded behind one orange triangle (16 Dec 19:23): a tap reads them, they close by themselves. */}
+          <Cautions>
+            <PhoneMicNotice
+              engine={engine}
+              onPicked={() => {
+                if (engine?.micOpen.value) void openMicWithCamera(engine, camera).catch((e) => toast(errorText(e), 'error'));
+              }}
+              onOpenSound={() => setFxOpen(true)}
+            />
+            <NoisyMicNotice engine={engine} />
+            <SilentMicNotice engine={engine} />
+            <QuietMicNotice engine={engine} />
+            {camOn && camNote && (
+              <span class="chip warn" data-cam-note={camNote}>
+                {camNote === 'top' ? 'Tilt your camera up a little — the top of your head is out of its picture' : camNote === 'close' ? 'Sit back a little — the stage shows what your camera sees' : 'Come a little closer to the camera'}
+              </span>
+            )}
+            {camOn && blend === 'oval' && app.cutout && <span class="chip warn">soft-focus mode (cut-out model unavailable)</span>}
+          </Cautions>
           {camOn && blend === 'loading' && <span class="chip">blending you into the stage…</span>}
-          {camOn && blend === 'oval' && app.cutout && <span class="chip warn">soft-focus mode (cut-out model unavailable)</span>}
           {camOn && camHealth !== 'ok' && (
             <button class="btn sm accent" data-cam-health={camHealth} onClick={() => void restartCam()}>
               {camHealth === 'frozen' ? 'Your camera froze — restart it' : camHealth === 'muted' ? 'Your camera was muted — restart it' : 'Your camera stopped — restart it'}

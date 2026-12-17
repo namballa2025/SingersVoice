@@ -7,6 +7,27 @@
 import { signal } from '@preact/signals';
 import { cameraSize } from './enhance.ts';
 
+/**
+ * What the camera is asked for: the picture's size for this device (1080p on a computer, 720p on a phone — enhance.ts),
+ * 30 frames a second — and, before the size, a rate of at least 24 (the `advanced` set is met where it can be, dropped
+ * where it cannot): a USB camera plugged into a computer offers its full size at 5–7.5 frames a second as well
+ * (uncompressed over USB 2), and asked for 1080p first the browser took that — the owner's picture stood 130 ms a frame
+ * and came late (16 Dec 19:23). A smaller picture at 30 a second is the better picture.
+ */
+export function cameraConstraints(which: { deviceId: string } | { facing: 'user' | 'environment' }): MediaTrackConstraints {
+  const size = cameraSize();
+  const base: MediaTrackConstraints = { width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: 30, max: 30 }, advanced: [{ frameRate: { min: 24 } }] };
+  return 'deviceId' in which ? { deviceId: { exact: which.deviceId }, ...base } : { facingMode: which.facing, ...base };
+}
+
+/** What the camera gave (the track's settings): its size and rate, for the session log — a 7.5-a-second camera is seen for what it is. */
+export function cameraGiven(stream: MediaStream | null): { width?: number; height?: number; frameRate?: number } | null {
+  const t = stream?.getVideoTracks()[0];
+  if (!t || typeof t.getSettings !== 'function') return null;
+  const s = t.getSettings();
+  return { width: s.width, height: s.height, frameRate: s.frameRate === undefined ? undefined : Math.round(s.frameRate * 10) / 10 };
+}
+
 export class Camera {
   stream: MediaStream | null = null;
   readonly on = signal(false);
@@ -25,10 +46,7 @@ export class Camera {
   async open(opts: { deviceId?: string; facing?: 'user' | 'environment'; audio?: MediaTrackConstraints | null } = {}): Promise<MediaStream> {
     this.close();
     const facing = opts.facing ?? this.facing.value;
-    const size = cameraSize(); // 1080p on a computer, 720p on a phone (enhance.ts)
-    const video: MediaTrackConstraints = opts.deviceId
-      ? { deviceId: { exact: opts.deviceId }, width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: 30, max: 30 } }
-      : { facingMode: facing, width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: 30, max: 30 } };
+    const video = cameraConstraints(opts.deviceId ? { deviceId: opts.deviceId } : { facing });
     const stream = await navigator.mediaDevices.getUserMedia({ video, audio: opts.audio ?? false });
     this.stream = stream;
     this.audio = opts.audio ?? null;

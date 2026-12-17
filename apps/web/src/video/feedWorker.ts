@@ -87,8 +87,9 @@ export class FeedWorkerLink {
     }
   }
 
-  frame(bitmap: ImageBitmap): void {
-    this.send({ type: 'frame', bitmap }, [bitmap]);
+  /** One camera frame over, with the epoch time it was read off the camera's video (the page's lateness is read against it). */
+  frame(bitmap: ImageBitmap, inAt?: number): void {
+    this.send({ type: 'frame', bitmap, inAt }, [bitmap]);
   }
 
   sink(writable: WritableStream<VideoFrame> | null): void {

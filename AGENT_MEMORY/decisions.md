@@ -212,6 +212,29 @@ Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subj
   caught up. Settings says which build THIS PAGE is; the site's build alone misled.
 
 ## Picture
+- **16 Dec 19:23 — the picture's own lateness is measured and taken off the show's hold** (`localFeed.ts behindMs`:
+  the camera's capture to its presentation where the browser says it, the frame read off the camera to its cut-out
+  drawn — the worker's and the page's share one clock, `performance.timeOrigin + performance.now()` — and half a frame
+  of standing; `showRecorder.ts setPictureBehind`, `pictureHoldMs = max(0, lag − behind)`; the lag grown to the
+  lateness when it is more — the Studio's `setLag(behind)`, a meet's `alignPlan(…, max(LAG_MIN_MS, behind))`). The
+  show had held the picture the whole lag on top of what the camera and the model already took: the lips trailed the
+  voice by all of it. The live strip's lateness is what it is — shown in the camera line, logged in every snapshot.
+- **16 Dec 19:23 — the camera is asked for a rate before a size** (`camera.ts cameraConstraints`: `advanced:
+  [{ frameRate: { min: 24 } }]`, then 30 ideal, then 1080p / 720p ideal): a USB camera on a computer gives 1080p at
+  5–7.5 a second (uncompressed over USB 2) beside smaller sizes at 30, and asked for the size first the browser had
+  taken the slow one (the owner's saved show moved 7–8 times a second). A camera that cannot do 24 is not refused.
+- **16 Dec 19:23 — AUTOZOOM is the show's, with more than one singer on it** (`framing.ts VoiceZoom`, `stage.ts
+  StagePerformer.pushIn`, `showRecorder.ts setAutozoom`): the singer's own stage never pushes in — head to chest,
+  still, in every framing ("the space is limited, let the performer shape remain stable"); the recording, the film and
+  the audience's picture push in on whoever is heard in the mix, only when a join or a meet puts more than one singer
+  on the stage ("autozooms make more sense when more than 1 performer from the perspective of PUBLISHED MODE"). The
+  seat keeps the zoom it would make behind the scenes (support); a solo recording stays head to chest.
+- **16 Dec 19:23 — the cautions behind one orange triangle** (`components/Cautions.tsx`): the stage's warnings (the
+  microphone's, the camera's distance, soft-focus) are out of sight until tapped, close by themselves after 5 s or on
+  the next tap; nothing shown while there is none. Actions (a frozen camera's restart) and status chips stay as they are.
+- **16 Dec 19:23 — the karaoke video is sized to its row, never to the screen** (`.lyrics.karaoke`: one definite grid
+  row; the video at most the row's width and height, 16:9, whole above the strip; edge to edge on a phone). "Half the
+  screen" had run under the stage strip in a window that is not full screen and on a phone held sideways.
 - **10 Dec — the camera is asked for 4:3 and the saved take is a quarter (not half) bigger than the show stage**
   (`cameraSize` 1440×1080 / 960×720; `SOLO_SCALE` 1.25, the crown 8 % down): a phone's 4:3 sensor asked for 16:9 cuts
   its top and bottom — the crown on a camera that sits low — and the 'solo' stage then magnified the cut-out 2.16×
@@ -259,6 +282,13 @@ Updated 24 Nov 2026 (evening). Dated where it matters; the newest line on a subj
 - The stage is one straight row of equal singers; the live stream matches what the singer sees; no mirroring.
 
 ## Workflows, files, sharing
+- **16 Dec 19:23 — the takes list: a tick on every take, Select all, Delete selected (N)** beside Delete all and the
+  row's Delete (the owner deleted twenty-three one by one). The ticks are the list's as shown: a filter change or a
+  reload unticks what is gone.
+- **16 Dec 19:23 — a stored Google token that ran out while the app was closed is renewed at the first tap**, quietly
+  (`session.ts tokenLeftMs` = 0 for a signed-in session, `renewIfDue`; Google's library loaded at the start of a
+  signed-in session so the tap can open its window); the "session expired" toasts are kept for a session that died in
+  use or a renewal that failed (`renewPendingAtTap`).
 - **24 Nov evening — Save / Discard, Cancel, a review timeline**: the review's Keep became Save (the word the owner
   uses); Discard removes the Temp copy only and disappears once the take is saved (a saved performance is deleted from
   Performances, with its own confirmation — never from the review); Cancel stands beside Start (back to the list) and,

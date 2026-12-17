@@ -350,8 +350,11 @@ export type SeatState = 'settling' | 'gliding' | 'held';
  * zoom sheet; 24 Nov: off by default, the owner's word): 'follow' (AUTOZOOM off, the default since the evening
  * of 24 Nov — "head to chest, kept so when the camera moves"): framed head to chest and re-framed with one glide
  * when the singer has shifted in their chair or the camera has moved (the seat's margins, `SEAT`); 'voice'
- * (AUTOZOOM on): the same, and pushed in on the singer's face while they sing — a close-up for the phrase, back out
- * to head and chest in the break (a director's push-in on the soloist); 'still' (an older save's choice, the
+ * (AUTOZOOM on): the same frame — and in the SHOW (the recording, the film, the audience's picture; never the
+ * singer's own stage, which always holds them head to chest: 16 Dec 19:23, the owner's word — the strip is small,
+ * the picture must stand still), with more than one singer on it, the picture pushes in on whoever is singing: a
+ * close-up for the phrase, back out to head and chest in the break (a director's push-in on the soloist;
+ * `VoiceZoom`, applied by the show's compositor — stage.ts, showRecorder.ts); 'still' (an older save's choice, the
  * default of the morning of 24 Nov): framed once and left alone — it follows only a singer who has plainly moved
  * somewhere else and stayed there (`STILL`'s wide margins).
  */
@@ -404,20 +407,13 @@ const median = (xs: number[]): number => quantile(xs, 0.5);
 /** Smooth in and out: the glide starts and ends at rest. */
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 
-export class Seat {
-  /** The frame held, or being glided to — null while the seat is settling (the whole camera frame is drawn). */
-  target: FrameRect | null = null;
-  /** How the frame behaves once set (`Framing`); changed at any time. */
-  framing: Framing = 'follow';
-  /** Where `target` has the head (set from the median head the seat was set from). */
-  private basis: HeadPlace | null = null;
-  private from: FrameRect | null = null;
-  private glideStart = 0;
-  private samples: HeadSample[] = [];
-  /**
-   * The voice's push-in: whether the singer is heard right now (the meter's say, with its thresholds and hold),
-   * when the meter last spoke, and the zoom (1 = the held frame) on its way from `zoomFrom` to `zoomTo`.
-   */
+/**
+ * The voice's push-in, on its own (16 Dec 19:23): whether a singer is heard (the meter's say, with its thresholds and
+ * hold — `VOICE_ZOOM`), and the zoom the voice asks for, eased in and out. The seat keeps one for its singer (the
+ * clocks, "heard": the camera note, support), and the show's compositor keeps one per singer on a stage of more than one
+ * (showRecorder.ts), where the zoom is applied to the picture; the singer's own stage never applies it.
+ */
+export class VoiceZoom {
   private singing = false;
   private loudSince = 0;
   private quietSince = 0;
@@ -426,23 +422,8 @@ export class Seat {
   private zoomTo = 1;
   private zoomStart = 0;
   private zoomNow = 1;
-
-  constructor(
-    private readonly srcW: number,
-    private readonly srcH: number,
-    readonly opts: typeof SEAT = SEAT,
-  ) {}
-
-  state(now: number): SeatState {
-    if (!this.target) return 'settling';
-    return this.from && now - this.glideStart < this.opts.glideMs ? 'gliding' : 'held';
-  }
-
-  /** Whether the crop is changing from frame to frame right now (a glide, or the voice's push-in on its way): the picture has to be redrawn. */
-  moving(now: number): boolean {
-    if (this.state(now) === 'gliding') return true;
-    return this.zoomTarget(now) !== this.zoomTo || this.zoomNow !== this.zoomTo;
-  }
+  /** Whether the zoom is asked for at all (AUTOZOOM on, and a frame to push in on): off, the zoom eases back to 1 and stays. */
+  armed = false;
 
   /**
    * How loud the singer is now (0..1 of the meter), told whenever the meter moves while the microphone is open:
@@ -493,17 +474,107 @@ export class Seat {
     return this.singing;
   }
 
-  /** The voice's clocks and the zoom as they stand (support, the e2e: the worker's seat through `peek`). */
-  voiceState(now = performance.now()): { singing: boolean; loudForMs: number; quietForMs: number; voiceAgoMs: number; zoomNow: number; zoomTo: number } {
+  /** The voice's clocks and the zoom as they stand (support, the e2e). */
+  state(now = performance.now()): { singing: boolean; loudForMs: number; quietForMs: number; voiceAgoMs: number; zoomNow: number; zoomTo: number } {
     this.settle(now);
     return { singing: this.singing, loudForMs: this.loudSince ? Math.round(now - this.loudSince) : 0, quietForMs: this.quietSince ? Math.round(now - this.quietSince) : 0, voiceAgoMs: this.voiceAt ? Math.round(now - this.voiceAt) : -1, zoomNow: +this.zoomNow.toFixed(3), zoomTo: this.zoomTo };
   }
 
-  /** The zoom the voice asks for: the close-up while the singer is heard (the framing 'voice', a frame held, the meter alive), the held frame otherwise. */
-  private zoomTarget(now: number): number {
-    if (this.framing !== 'voice' || !this.target) return 1;
+  /** The zoom the voice asks for: the close-up while the singer is heard (armed, the meter alive), the held frame otherwise. */
+  private target(now: number): number {
+    if (!this.armed) return 1;
     this.settle(now);
     return this.singing ? VOICE_ZOOM.max : 1;
+  }
+
+  /** Whether the zoom is changing from frame to frame right now (on its way in or out): the picture has to be redrawn. */
+  moving(now = performance.now()): boolean {
+    return this.target(now) !== this.zoomTo || this.zoomNow !== this.zoomTo;
+  }
+
+  /**
+   * The zoom right now (1 = the held frame, up to `max`): on its way to what the voice asks (in over `inMs`, out
+   * over `outMs`, starting and ending at rest — a new ask on the way starts a new glide from where the zoom is).
+   */
+  zoom(now = performance.now()): number {
+    const target = this.target(now);
+    if (target !== this.zoomTo) {
+      this.zoomFrom = this.zoomNow;
+      this.zoomTo = target;
+      this.zoomStart = now;
+    }
+    const dur = this.zoomTo > this.zoomFrom ? VOICE_ZOOM.inMs : VOICE_ZOOM.outMs;
+    const k = Math.min(1, Math.max(0, (now - this.zoomStart) / dur));
+    this.zoomNow = this.zoomFrom + (this.zoomTo - this.zoomFrom) * smooth(k);
+    return this.zoomNow;
+  }
+}
+
+/** A crop pushed in by `zoom` about the face (`VOICE_ZOOM.about` of the way down): the proportions kept; 1 is the crop itself. */
+export function pushInRect<R extends Pick<FrameRect, 'sx' | 'sy' | 'sw' | 'sh'>>(r: R, zoom: number): R {
+  if (!(zoom > 1)) return r;
+  const sw = r.sw / zoom;
+  const sh = r.sh / zoom;
+  return { ...r, sx: r.sx + (r.sw - sw) / 2, sy: r.sy + (r.sh - sh) * VOICE_ZOOM.about, sw, sh };
+}
+
+export class Seat {
+  /** The frame held, or being glided to — null while the seat is settling (the whole camera frame is drawn). */
+  target: FrameRect | null = null;
+  /** How the frame behaves once set (`Framing`); changed at any time. */
+  framing: Framing = 'follow';
+  /** Where `target` has the head (set from the median head the seat was set from). */
+  private basis: HeadPlace | null = null;
+  private from: FrameRect | null = null;
+  private glideStart = 0;
+  private samples: HeadSample[] = [];
+  /**
+   * The voice, kept: whether the singer is heard (the camera note, support, the e2e) and the zoom AUTOZOOM would
+   * make — behind the scenes: the seat's crop never takes it (the singer's own stage holds them head to chest; the
+   * show's compositor pushes in on a stage of more than one, with its own VoiceZoom per singer — 16 Dec 19:23).
+   */
+  readonly voiceZoom = new VoiceZoom();
+  /** A frame held by another seat for this singer (the worker's, when the pipeline runs there): the zoom behind the scenes is armed on it too (support, the e2e). */
+  heldElsewhere = false;
+
+  constructor(
+    private readonly srcW: number,
+    private readonly srcH: number,
+    readonly opts: typeof SEAT = SEAT,
+  ) {}
+
+  state(now: number): SeatState {
+    if (!this.target) return 'settling';
+    return this.from && now - this.glideStart < this.opts.glideMs ? 'gliding' : 'held';
+  }
+
+  /** Whether the crop is changing from frame to frame right now (a glide): the picture has to be redrawn. */
+  moving(now: number): boolean {
+    return this.state(now) === 'gliding';
+  }
+
+  /** How loud the singer is now (0..1 of the meter): the voice's clocks (VoiceZoom), for "heard" and the zoom kept behind the scenes. */
+  voice(level: number, now = performance.now()): void {
+    this.voiceZoom.armed = this.framing === 'voice' && (this.target !== null || this.heldElsewhere);
+    this.voiceZoom.voice(level, now);
+    this.voiceZoom.zoom(now); // the zoom kept up to date on the meter's clock (support reads it; the crop never takes it)
+  }
+
+  /** Whether the singer is heard, as last settled (the tests, which keep their own clock). */
+  get heard(): boolean {
+    return this.voiceZoom.heard;
+  }
+
+  /** Whether the singer is heard right now (the meter's say, its clocks run to `now`): support, the e2e. */
+  heardAt(now = performance.now()): boolean {
+    return this.voiceZoom.heardAt(now);
+  }
+
+  /** The voice's clocks and the zoom AUTOZOOM would make, as they stand (support, the e2e: the worker's seat through `peek`) — the crop itself never takes the zoom. */
+  voiceState(now = performance.now()): { singing: boolean; loudForMs: number; quietForMs: number; voiceAgoMs: number; zoomNow: number; zoomTo: number } {
+    this.voiceZoom.armed = this.framing === 'voice' && (this.target !== null || this.heldElsewhere);
+    this.voiceZoom.zoom(now);
+    return this.voiceZoom.state(now);
   }
 
   /** The margins and the hold for the framing chosen: 'still' (AUTOZOOM off) takes the wide ones, 'voice' and 'follow' the seat's own. */
@@ -570,7 +641,7 @@ export class Seat {
 
   /**
    * The crop to draw now: the whole camera frame until the seat is set, the glide while it moves, the held
-   * frame — pushed in on the face by the voice when the framing is 'voice' (eased in and out, never a jump).
+   * frame — never pushed in by the voice (16 Dec 19:23: the push-in is the show's, with more than one singer on it).
    */
   crop(now: number): FrameRect {
     const t = this.target;
@@ -585,28 +656,7 @@ export class Seat {
         r = { ...t, sx: f.sx + (t.sx - f.sx) * e, sy: f.sy + (t.sy - f.sy) * e, sw: f.sw + (t.sw - f.sw) * e, sh: f.sh + (t.sh - f.sh) * e };
       }
     }
-    return this.pushIn(r, now);
-  }
-
-  /**
-   * The voice's push-in applied to a crop: the zoom on its way to what the voice asks (in over `inMs`, out over
-   * `outMs`, starting and ending at rest — a new ask on the way starts a new glide from where the zoom is), the
-   * crop shrunk about the face.
-   */
-  private pushIn(r: FrameRect, now: number): FrameRect {
-    const target = this.zoomTarget(now);
-    if (target !== this.zoomTo) {
-      this.zoomFrom = this.zoomNow;
-      this.zoomTo = target;
-      this.zoomStart = now;
-    }
-    const dur = this.zoomTo > this.zoomFrom ? VOICE_ZOOM.inMs : VOICE_ZOOM.outMs;
-    const k = Math.min(1, Math.max(0, (now - this.zoomStart) / dur));
-    this.zoomNow = this.zoomFrom + (this.zoomTo - this.zoomFrom) * smooth(k);
-    if (this.zoomNow === 1) return r;
-    const sw = r.sw / this.zoomNow;
-    const sh = r.sh / this.zoomNow;
-    return { ...r, sx: r.sx + (r.sw - sw) / 2, sy: r.sy + (r.sh - sh) * VOICE_ZOOM.about, sw, sh };
+    return r; // the voice never pushes the singer's own frame in (the show's compositor does, with more than one singer on it)
   }
 }
 

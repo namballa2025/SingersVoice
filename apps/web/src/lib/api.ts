@@ -8,7 +8,7 @@
  */
 import { computed, signal } from '@preact/signals';
 import { bestClockOffset, clockOffsetMs, type Routes } from '@singersvoice/protocol';
-import { access, account, needsReconnect, profile, reconnect, setAccess, setAccount, setAccountUserId, setPlan, setPrivileged, setRole, token } from '../state/session.ts';
+import { access, account, needsReconnect, profile, reconnect, renewPendingAtTap, setAccess, setAccount, setAccountUserId, setPlan, setPrivileged, setRole, token } from '../state/session.ts';
 import { toast } from './toast.ts';
 
 const OVERRIDE_KEY = 'sv.controlUrl';
@@ -166,6 +166,7 @@ async function request<T>(method: string, path: string, body?: unknown, raw?: Ra
 
 let reconnectToastAt = 0;
 function offerReconnect(): void {
+  if (renewPendingAtTap()) return; // the first tap renews the session quietly (session.ts renewIfDue; 16 Dec 19:23)
   if (Date.now() - reconnectToastAt < 8000) return;
   reconnectToastAt = Date.now();
   toast('Google session expired', 'warn', 8000, {

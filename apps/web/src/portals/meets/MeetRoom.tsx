@@ -45,6 +45,7 @@ import { appSettings, audioSettings, updateApp, updateAudio } from '../../state/
 import { Camera } from '../../video/camera.ts';
 import { openMicWithCamera, restartCamera, releaseMicAfterSong } from '../../video/capture.ts';
 import { filmSound, type MeetRecorder } from '../../video/meetRecorder.ts';
+import { Cautions } from '../../components/Cautions.tsx';
 import { LevelDot, MicStatus, NoisyMicNotice, PhoneMicNotice, SilentMicNotice, QuietMicNotice } from '../../components/MicStatus.tsx';
 import { SaveStatus } from '../../components/SaveStatus.tsx';
 import { NoticeCenter } from '../../components/NoticeCenter.tsx';
@@ -158,7 +159,7 @@ export function MeetRoom(props: { id: string }) {
   const openMic = async (): Promise<AudioEngine> => {
     const engine = engineRef.current ?? getEngine();
     engineRef.current = engine;
-    debugLog.watch(engine);
+    debugLog.watch(engine); // the room adds the stage's figures to the snapshots (debugLog.setExtra, below)
     await engine.resume();
     await openMicWithCamera(engine, camera);
     debugLog.log('latency', engine.latencyReport());
@@ -355,6 +356,11 @@ function Room(props: {
   // The song is paused on THIS device (at the cued instant, not when the next poll says so): talk-back opens for the pause.
   const [paused, setPaused] = useState(false);
   const stage = useRoomStage(session, meet, you, camera, { preparing: props.preparing, engine, paused, restartCamera: () => restartCamera(engine, camera) });
+  // The session log's snapshots carry the stage's figures: the mix's levels and the picture's timing (16 Dec 19:23).
+  useEffect(() => {
+    debugLog.setExtra(() => ({ mix: stage.show.mixLevels(), cam: camera.on.peek() ? stage.feed.report() : null }));
+    return () => debugLog.setExtra(null);
+  }, [stage.show, stage.feed, camera]);
   // The TV in the room (lib/tv.ts): this stage's show picture goes to it while the room is open; a remembered TV is found again by itself.
   const tvLook = appSettings.value.tvLook;
   useEffect(() => {
@@ -1324,10 +1330,13 @@ function LiveStage(props: {
             </span>
           )}
           <ListeningChip />
-          <PhoneMicNotice engine={engine} onPicked={() => void reopenMic(engine, camera)} onOpenSound={() => setFxOpen(true)} />
-          <NoisyMicNotice engine={engine} />
-          <SilentMicNotice engine={engine} />
-          <QuietMicNotice engine={engine} />
+          {/* The microphone's cautions, folded behind one orange triangle (16 Dec 19:23): a tap reads them, they close by themselves. */}
+          <Cautions>
+            <PhoneMicNotice engine={engine} onPicked={() => void reopenMic(engine, camera)} onOpenSound={() => setFxOpen(true)} />
+            <NoisyMicNotice engine={engine} />
+            <SilentMicNotice engine={engine} />
+            <QuietMicNotice engine={engine} />
+          </Cautions>
           <NoticeCenter open="below" />
           <SaveStatus compact />
         </section>

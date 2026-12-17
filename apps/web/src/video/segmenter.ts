@@ -8,7 +8,7 @@
  * back to an oval vignette so the singer still appears blended into the stage, never as a box.
  */
 import type { Picture } from './framing.ts';
-import { alphaFromMaskPixels, drawCover, fillSoftCenterMask, MASK_H, MASK_W, MODEL_RETRY_MS, SEND_TIMEOUT_MS, TARGET_FPS, withTimeout } from './segmentCore.ts';
+import { alphaFromMaskPixels, drawCover, epochNow, fillSoftCenterMask, MASK_H, MASK_W, MODEL_RETRY_MS, SEND_TIMEOUT_MS, smooth, TARGET_FPS, withTimeout } from './segmentCore.ts';
 
 export { alphaFromMaskPixels, coverRect, drawCover, MODEL_RETRY_MS, SEND_TIMEOUT_MS, smoothStep } from './segmentCore.ts';
 
@@ -146,6 +146,11 @@ export class PersonSegmenter {
   /** Increments on every new frame (compositor redraws only when it changed). */
   frame = 0;
   fps = 0;
+  /** When the frame the cut-out shows was read off the camera's video (epoch ms), the model's answer time (ms, smoothed): the page's lateness is read off them (localFeed.ts). */
+  inAt = 0;
+  modelMs = 0;
+  private askedAt = 0;
+  private inAtPending = 0;
   /** Times the model stopped answering and the silhouette stood in (support / tests). */
   stalls = 0;
   private seg: SelfieSegmentationLike | null = null;
@@ -260,6 +265,8 @@ export class PersonSegmenter {
       const v = this.video;
       if (!this.busy && v.readyState >= 2 && v.videoWidth) {
         this.busy = true;
+        this.askedAt = performance.now();
+        this.inAtPending = epochNow();
         const answered = this.seg.send({ image: v }).then(
           () => true,
           () => true, // a refused frame is an answer too: the next one goes
@@ -411,6 +418,8 @@ export class PersonSegmenter {
     if (this.lastFrameAt) this.fps = this.fps * 0.9 + (1000 / Math.max(1, now - this.lastFrameAt)) * 0.1;
     this.lastFrameAt = now;
     this.frame++;
+    if (this.mode === 'model' && this.askedAt) this.modelMs = smooth(this.modelMs, now - this.askedAt);
+    this.inAt = this.mode === 'model' ? this.inAtPending : epochNow();
   }
 
   stop(): void {

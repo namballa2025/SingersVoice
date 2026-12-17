@@ -22,7 +22,8 @@ hears is PERFORMER MODE; every saved or sent output is PUBLISH MODE through the 
   10 s, the show video kept on the take's timeline (`syncVideo`). **Save** (was Keep) files it in Drive › SingersVoice ›
   Performances (one level of files; a manifest `performance.json`, the vocal, the video); **Discard** removes the Temp
   copy only and goes back to the stage — it is gone once the take is saved (a saved performance is deleted from the
-  Performances page, with its own confirmation, never from the review). The Performances page says Saved (was Kept)
+  Performances page, with its own confirmation, never from the review — and from 16 Dec 19:23 a tick on every take with
+  Delete selected (N), beside Delete all). The Performances page says Saved (was Kept)
   and plays saved takes through the bus too; a meet's film plays as a video.
 - Cancel (24 Nov evening): before Start the stage has Cancel (back to the track list / the performances for a join) and a
   Home button; during a take Cancel (the Home icon, with a confirmation) stops the song, the recorder and the show,
@@ -51,6 +52,14 @@ hears is PERFORMER MODE; every saved or sent output is PUBLISH MODE through the 
 - Sync: the recording holds the track back by the device's measured round trip (`audio/sync.ts`: the count-in's
   figure, else the sync check's or a take's, else the browser's); after each take the vocal is laid against the
   track and corrected when a clear lag is found (`bleedOffset`, ±600 ms).
+- The picture against the voice (16 Dec 19:23): the show holds the singer's own voice back the lag (250 ms, or a meet's
+  plan) and their picture the lag LESS the picture's own measured lateness (`localFeed.ts behindMs`: the camera, the
+  cut-out's making, half a frame of standing — `showRecorder.ts setPictureBehind`, `pictureHoldMs`); a picture later
+  than the lag grows the lag to it before the take (the Studio) or in the plan (a meet). The cut-out beside the show
+  (joins) carries the lateness in its offset. The take's `show` log line and every snapshot's `cam` say the figures.
+- AUTOZOOM in the recording (16 Dec 19:23): the show's compositor pushes in on whoever is heard in the mix, only with
+  more than one singer on the stage (a join, a meet) and the switch on; a solo recording and the singer's own live
+  stage never push in (`decisions.md` "Picture").
 - **Joins:** a solo performance can be shared; another singer opens it from the portal and adds their own video
   and vocal to the same song (video allowed for everyone offline); the share link is view-only.
 - The rotating SV logo sits top-right on every stored recording.

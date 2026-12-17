@@ -25,7 +25,7 @@ import type { PerformanceSummary } from '../../lib/storage/types.ts';
 import { media, needsReconnect } from '../../state/session.ts';
 import { appSettings } from '../../state/settings.ts';
 import { chapterCue } from '../../video/chapters.ts';
-import { alignLine, alignPlan, delayFor, type AlignPlan, type PeerArrival } from '../../video/align.ts';
+import { alignLine, alignPlan, delayFor, LAG_MIN_MS, type AlignPlan, type PeerArrival } from '../../video/align.ts';
 import { UnpackedFrame } from '../../video/alphaPack.ts';
 import type { Camera } from '../../video/camera.ts';
 import { closeCamera, openCameraKeepingMic } from '../../video/capture.ts';
@@ -170,6 +170,8 @@ export function useRoomStage(session: MeetSession, meet: Meet, you: Participant,
   // A meet with no stage background (the host chose none) shows every singer's camera as it is: nobody is cut out onto nothing.
   const noneBackground = isNoneBackground(meet.backgroundId);
   useEffect(() => feed.setLook(noneBackground ? 'camera' : app.picture, app.framing), [app.picture, app.framing, noneBackground]);
+  // AUTOZOOM's push-in is the film's and the audience's (the show), on whoever sings, with more than one on the stage — never this screen's (16 Dec 19:23).
+  useEffect(() => show.setAutozoom(app.framing === 'voice'), [app.framing, show]);
   const micForVoice = opts.engine?.micOpen.value ?? false;
   useEffect(() => {
     const level = opts.engine?.recorder?.level;
@@ -473,8 +475,13 @@ export function useRoomStage(session: MeetSession, meet: Meet, you: Participant,
     // Half a second into the count-in: the round trips announced on fresh links have landed, the links' latency has been read.
     const t = setTimeout(() => {
       const arrivals = mesh.arrivals();
-      const plan = alignPlan(engine.roundTripMs, arrivals);
+      // My picture is late by itself (the camera, the cut-out's model: feed.behindMs): the lag is at least that, and the
+      // show holds my picture back the lag less it, so my lips land on my voice in the film and for the others (16 Dec 19:23).
+      const behindMs = camera.on.peek() ? feed.behindMs : 0;
+      const plan = alignPlan(engine.roundTripMs, arrivals, Math.max(LAG_MIN_MS, behindMs));
       show.setLag(plan.lagMs);
+      show.setPictureBehind(behindMs);
+      debugLog.log('show', { lagMs: show.lagMs, pictureBehindMs: show.pictureBehindMs, pictureHoldMs: show.pictureHoldMs, cam: feed.report() });
       for (const [id, ms] of Object.entries(plan.delays)) mesh.setPlayoutDelay(id, ms);
       alignRef.current = plan;
       setAlignment({ plan, arrivals, line: alignLine(plan, nameOf) });

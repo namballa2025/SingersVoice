@@ -15,8 +15,7 @@ import { isIOS } from '../lib/platform.ts';
 import { aecOn, monitorOn, refreshOutputGuess } from '../lib/listening.ts';
 import { debugLog } from '../lib/debugLog.ts';
 import { appSettings, audioSettings } from '../state/settings.ts';
-import type { Camera } from './camera.ts';
-import { cameraSize } from './enhance.ts';
+import { cameraConstraints, type Camera } from './camera.ts';
 
 /** The microphone the saved settings ask for. */
 const wantedMic = () => {
@@ -38,7 +37,6 @@ export async function openMicWithCamera(engine: AudioEngine, camera: Camera): Pr
   const app = appSettings.peek();
   const audio = audioSettings.peek();
   const combined = isIOS && app.cameraOn;
-  const size = cameraSize();
   // iOS: the camera already captured with this microphone (openCamera) — the engine takes that microphone, nothing is captured again.
   const adopt = combined && camera.on.value && camera.micStream && JSON.stringify(camera.micConstraints) === JSON.stringify(wantedMic()) ? camera.micStream : null;
   if (combined && !adopt) camera.close();
@@ -46,12 +44,7 @@ export async function openMicWithCamera(engine: AudioEngine, camera: Camera): Pr
     deviceId: app.audioInputId || undefined,
     echoCancellation: aecOn.peek(), // speakers with the singer's echo-cancellation switch on (lib/listening.ts; off by default: the canceller thins the voice)
     adopt,
-    video:
-      combined && !adopt
-        ? app.cameraDeviceId
-          ? { deviceId: { exact: app.cameraDeviceId }, width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: 30, max: 30 } }
-          : { facingMode: app.cameraFacing, width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: 30, max: 30 } }
-        : false,
+    video: combined && !adopt ? videoConstraints() : false,
   });
   if (video) camera.adopt(video, app.cameraFacing);
   else if (app.cameraOn && !camera.on.value) await openCamera(camera).catch(() => undefined);
@@ -91,8 +84,7 @@ export async function openInstrument(engine: AudioEngine): Promise<void> {
 /** The camera's constraints from the saved settings (the device chosen, or the facing). */
 function videoConstraints(): MediaTrackConstraints {
   const app = appSettings.peek();
-  const size = cameraSize();
-  return app.cameraDeviceId ? { deviceId: { exact: app.cameraDeviceId }, width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: 30, max: 30 } } : { facingMode: app.cameraFacing, width: { ideal: size.width }, height: { ideal: size.height }, frameRate: { ideal: 30, max: 30 } };
+  return cameraConstraints(app.cameraDeviceId ? { deviceId: app.cameraDeviceId } : { facing: app.cameraFacing });
 }
 
 /**

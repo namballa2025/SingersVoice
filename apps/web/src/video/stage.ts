@@ -24,7 +24,7 @@
  * video), so nothing is drawn twice; a recorder draws the background under it itself.
  */
 import type { UnpackedFrame } from './alphaPack.ts';
-import { STAGE_FRAME } from './framing.ts';
+import { pushInRect, STAGE_FRAME } from './framing.ts';
 
 export type PerformerSource =
   | { kind: 'person'; canvas: HTMLCanvasElement; version: () => number }
@@ -43,6 +43,12 @@ export interface StagePerformer {
   /** Front camera: draw mirrored so the singer sees themselves as in a mirror. */
   mirror?: boolean;
   isMe?: boolean;
+  /**
+   * AUTOZOOM's push-in on this singer, read at every draw (1 = their frame as it is, up to VOICE_ZOOM.max about the
+   * face): the show's compositor sets it on a stage of more than one singer (showRecorder.ts); the singer's own stage
+   * never does (16 Dec 19:23).
+   */
+  pushIn?: () => number;
 }
 
 export interface StageTile {
@@ -505,7 +511,7 @@ export class StageCompositor {
     c.restore();
   }
 
-  /** Draw the whole cut-out frame on its fit — centred in the slot, mirrored if asked. */
+  /** Draw the whole cut-out frame on its fit — centred in the slot, mirrored if asked, pushed in on the face by `pushIn` where the show asks. */
   private drawPerson(c: CanvasRenderingContext2D, src: HTMLCanvasElement, p: StagePerformer, fit: PersonFit, t: StageTile): void {
     const s = fit.scale;
     c.save();
@@ -518,7 +524,11 @@ export class StageCompositor {
       c.translate(src.width, 0);
       c.scale(-1, 1);
     }
-    c.drawImage(src, 0, 0);
+    const zoom = p.pushIn ? p.pushIn() : 1;
+    if (zoom > 1) {
+      const r = pushInRect({ sx: 0, sy: 0, sw: src.width, sh: src.height }, zoom);
+      c.drawImage(src, r.sx, r.sy, r.sw, r.sh, 0, 0, src.width, src.height);
+    } else c.drawImage(src, 0, 0);
     c.restore();
   }
 

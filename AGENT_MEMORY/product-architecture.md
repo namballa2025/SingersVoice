@@ -55,7 +55,9 @@ is the same component and the same stage code in OFFLINE PERFORMANCES and LIVE M
 
 Google sign-in only (16 Dec 17:26: the hour-long access token is renewed ahead, quietly, from the singer's next tap once
 it has 15 min left — `state/session.ts renewIfDue` — never while a take or a live song runs; the Reconnect button stays
-for a renewal that fails); the singer's Google Drive is linked at onboarding and holds everything ("everything on Google
+for a renewal that fails; 16 Dec 19:23: a stored token that ran out while the app was closed is renewed the same way at
+the first tap, Google's library loaded at the start of a signed-in session, the "expired" toasts kept for a session
+that died in use); the singer's Google Drive is linked at onboarding and holds everything ("everything on Google
 Drive"): `SingersVoice/Tracks`, `SingersVoice/Performances` (one level of song files, no per-take folders; the only
 option is a permanent Delete), `SingersVoice/Config` (`app_settings.json`, `audio_plugin_settings.json`, and since
 24 Nov the saved sound settings files `<initials>_<date>_<time>.svsound.json`), `SingersVoice/Backgrounds` (since

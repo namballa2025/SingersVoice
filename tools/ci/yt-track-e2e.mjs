@@ -153,6 +153,40 @@ try {
   ok(await page.locator('[data-karaoke] video').evaluate((v) => v.muted && v.paused), 'the video is muted and waits for the song');
   await wait(600);
   await shot('03-sing-video-ready');
+  // The video whole and as large as its box allows at every window size (16 Dec 19:23: in a window that is not full
+  // screen, and on a phone held sideways, its bottom ran under the stage strip — it was sized against half the screen).
+  const sizes = [
+    { name: 'a browser window, not full screen', w: 1280, h: 600 },
+    { name: 'a smaller window', w: 1024, h: 640 },
+    { name: 'a phone upright', w: 390, h: 844 },
+    { name: 'a phone sideways', w: 844, h: 390 },
+  ];
+  for (const sz of sizes) {
+    await page.setViewportSize({ width: sz.w, height: sz.h });
+    await wait(400);
+    const m = await page.evaluate(() => {
+      const v = document.querySelector('[data-karaoke] video');
+      const box = document.querySelector('.lyrics.karaoke');
+      const strip = document.querySelector('.vstage');
+      if (!v || !box || !strip) return null;
+      const r = v.getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      const cs = getComputedStyle(box);
+      const inner = { x: b.x + parseFloat(cs.paddingLeft), y: b.y + parseFloat(cs.paddingTop), w: b.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), h: b.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) };
+      const st = strip.getBoundingClientRect();
+      return { video: { x: r.x, y: r.y, w: r.width, h: r.height, bottom: r.bottom }, inner, stripTop: st.top, screenW: window.innerWidth };
+    });
+    ok(m !== null, `${sz.name} (${sz.w}×${sz.h}): the video, its box and the stage strip are there`);
+    if (!m) continue;
+    const whole = m.video.y >= m.inner.y - 1 && m.video.bottom <= m.inner.y + m.inner.h + 1 && m.video.bottom <= m.stripTop + 1;
+    ok(whole, `${sz.name}: the video is whole — above the stage strip, inside its box (video ${Math.round(m.video.y)}…${Math.round(m.video.bottom)}, box ${Math.round(m.inner.y)}…${Math.round(m.inner.y + m.inner.h)}, strip from ${Math.round(m.stripTop)})`);
+    const fitW = Math.min(m.inner.w, (m.inner.h * 16) / 9);
+    ok(m.video.w >= fitW - 2 && Math.abs(m.video.w / m.video.h - 16 / 9) < 0.02, `${sz.name}: as large as the box allows, 16:9 (${Math.round(m.video.w)}×${Math.round(m.video.h)}; the box ${Math.round(m.inner.w)}×${Math.round(m.inner.h)} allows ${Math.round(fitW)} wide)`);
+    if (sz.w < 560) ok(m.video.w >= m.screenW * 0.95, `${sz.name}: the video runs edge to edge (${Math.round(m.video.w)} of ${m.screenW})`);
+    await shot(`03-sing-video-${sz.w}x${sz.h}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await wait(400);
   await page.getByRole('button', { name: 'Start singing' }).click();
   await page.locator('.lyrics.karaoke .countdown').waitFor({ timeout: 5000 });
   await shot('04-sing-video-countdown');

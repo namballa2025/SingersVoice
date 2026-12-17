@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeDom } from './helpers/fakeDom.ts';
 
 fakeDom();
-const { pickDelayedFrame, delayedRingSize } = await import('../src/video/showRecorder.ts');
+const { pickDelayedFrame, delayedRingSize, pictureHoldMs, VOCAL_LAG_MS } = await import('../src/video/showRecorder.ts');
 
 describe('the show holds its own cut-out back by the lag in time', () => {
   it('at the full rate: the frame drawn 250 ms ago — eight frames back at 30 a second, as the ring of ticks had it', () => {
@@ -41,5 +41,29 @@ describe('the show holds its own cut-out back by the lag in time', () => {
     expect(delayedRingSize(250, 24)).toBe(7);
     expect(delayedRingSize(1500, 30)).toBe(46);
     expect(delayedRingSize(0, 30)).toBe(2);
+  });
+});
+
+/**
+ * The picture is late by itself — the camera and the cut-out's model (localFeed.ts `behindMs`; 16 Dec 19:23: the owner's
+ * lips the better part of a second behind the voice in the saved show, with the picture held the full lag on top of its
+ * own lateness) — so the show holds it back the lag LESS that, never under nothing; a picture later than the lag wants
+ * the lag grown to it (Sing.tsx / roomStage.ts set the lag to the lateness first; setLag floors it at VOCAL_LAG_MS).
+ */
+describe('the picture\'s own lateness comes off its hold', () => {
+  it('a picture 180 ms late is held 70 ms behind a 250 ms lag; one 250 ms late not at all', () => {
+    expect(pictureHoldMs(250, 180)).toBe(70);
+    expect(pictureHoldMs(250, 250)).toBe(0);
+    expect(pictureHoldMs(250, 0)).toBe(250);
+  });
+  it('never under nothing, and a nonsense lateness counts for nothing', () => {
+    expect(pictureHoldMs(250, 400)).toBe(0);
+    expect(pictureHoldMs(250, -50)).toBe(250);
+    expect(pictureHoldMs(400, 400)).toBe(0); // the lag grown to the lateness: the picture goes out as it comes
+  });
+  it('the lag floors at VOCAL_LAG_MS, so a lag "grown" to a small lateness is the plain lag', () => {
+    expect(Math.max(VOCAL_LAG_MS, 180)).toBe(250);
+    expect(pictureHoldMs(Math.max(VOCAL_LAG_MS, 180), 180)).toBe(70);
+    expect(pictureHoldMs(Math.max(VOCAL_LAG_MS, 420), 420)).toBe(0);
   });
 });

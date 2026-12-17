@@ -136,15 +136,13 @@ describe('the seat', () => {
     expect(seat.state(t)).toBe('gliding');
   });
 
-  it("'voice': the held frame is pushed in on the face once the singer is heard — a close-up for the phrase, eased in; out again, eased, only after a real break — and the frame itself stays where it was", () => {
+  it("'voice' (AUTOZOOM on): the seat's own frame stands still whatever the voice — the singer's stage holds them head to chest; the zoom AUTOZOOM would make is kept behind the scenes (16 Dec 19:23)", () => {
     const seat = new Seat(W, H);
     seat.framing = 'voice';
     let t = feed(seat, 0, SEAT.settleMs + 300, jitter(STANDARD));
     t += SEAT.glideMs + 100;
     const held = seat.target!;
-    expect(seat.crop(t)).toEqual(held); // quiet: the held frame as it is
-    expect(seat.moving(t)).toBe(false);
-    /** The meter speaking every 50 ms from `from` for `ms` at `level`; the crop asked for on the way, as the pipeline does. */
+    expect(seat.crop(t)).toEqual(held);
     const meter = (from: number, ms: number, level: number) => {
       let c = seat.crop(from);
       for (let x = from; x <= from + ms; x += 50) {
@@ -153,65 +151,22 @@ describe('the seat', () => {
       }
       return c;
     };
-    // One loud reading is not singing (a cough, a door): nothing moves until the voice has been there for `onMs`.
-    seat.voice(1, t);
-    expect(seat.crop(t)).toEqual(held);
-    expect(seat.heard).toBe(false);
-    // Singing: heard after `onMs`, then the crop shrinks — never back — to the close-up about the face (the top moves down less than the bottom moves up).
-    let c = meter(t, VOICE_ZOOM.onMs, 1);
+    // Singing for seconds: heard, and the zoom asked for behind the scenes — the crop never moves.
+    expect(meter(t, 3000, 1)).toEqual(held);
     expect(seat.heard).toBe(true);
-    expect(seat.moving(t + VOICE_ZOOM.onMs)).toBe(true);
-    let last = c;
-    for (let k = 1; k <= 12; k++) {
-      c = seat.crop(t + VOICE_ZOOM.onMs + k * 50);
-      expect(c.sh).toBeLessThanOrEqual(last.sh + 1e-9);
-      last = c;
-    }
-    const tight = meter(t + 1000, 2000, 1);
-    expect(tight.sh).toBeCloseTo(held.sh / VOICE_ZOOM.max, 0);
-    expect(tight.sw / tight.sh).toBeCloseTo(held.sw / held.sh, 6); // the frame's proportions kept
-    expect(tight.sy - held.sy).toBeCloseTo((held.sh - tight.sh) * VOICE_ZOOM.about, 0);
     expect(seat.moving(t + 3000)).toBe(false);
-    expect(seat.target).toBe(held); // the voice never re-seats
-    // A breath, the gap between two words (quiet for less than `holdMs`): the close-up holds.
-    const breath = t + 3000;
-    expect(meter(breath, VOICE_ZOOM.holdMs - 300, 0)).toEqual(tight);
-    expect(seat.heard).toBe(true);
-    // Singing on, softly (a level between the thresholds), straight after the breath: still heard, still the close-up.
-    const soft = breath + VOICE_ZOOM.holdMs - 300 + 50;
-    expect(meter(soft, 2000, (VOICE_ZOOM.on + VOICE_ZOOM.off) / 2)).toEqual(tight);
-    expect(seat.heard).toBe(true);
-    // A real break (quiet for `holdMs`): the crop eases back out — slower than it went in — to the held frame.
-    const t2 = soft + 2050;
-    meter(t2, VOICE_ZOOM.holdMs, 0);
+    expect(seat.voiceState(t + 3000)).toMatchObject({ singing: true, zoomTo: VOICE_ZOOM.max, zoomNow: VOICE_ZOOM.max });
+    expect(seat.target).toBe(held);
+    // A real break: not heard, the zoom behind the scenes lets go — the crop still never moved.
+    expect(meter(t + 3000, VOICE_ZOOM.holdMs + VOICE_ZOOM.outMs + 200, 0)).toEqual(held);
     expect(seat.heard).toBe(false);
-    const quarter = meter(t2 + VOICE_ZOOM.holdMs, VOICE_ZOOM.outMs / 4, 0);
-    expect(quarter.sh).toBeGreaterThan(tight.sh);
-    expect(quarter.sh).toBeLessThan(held.sh);
-    expect(meter(t2 + VOICE_ZOOM.holdMs + VOICE_ZOOM.outMs / 4, VOICE_ZOOM.outMs * 2, 0)).toEqual(held);
-    // Room noise is not singing: no push-in from a meter sitting low.
-    expect(meter(t + 20_000, 5000, 0.3)).toEqual(held);
-    expect(seat.heard).toBe(false);
-    // A meter that reads 0 once and does not move again (digital silence: nothing new to tell) is quiet from then on: the
-    // hold runs out on the frame clock and the close-up lets go, in time, without another reading.
-    meter(t + 26_000, 1000, 1);
-    expect(seat.heard).toBe(true);
-    seat.voice(0, t + 27_050);
-    expect(seat.heardAt(t + 27_050 + VOICE_ZOOM.holdMs - 50)).toBe(true);
-    expect(seat.heardAt(t + 27_050 + VOICE_ZOOM.holdMs + 50)).toBe(false);
-    expect(run(seat, t + 27_050, t + 27_050 + VOICE_ZOOM.holdMs + VOICE_ZOOM.outMs * 2)).toEqual(held);
-    // Framing switched back to 'still' mid-push: the push-in eases out and stays out.
-    meter(t + 40_000, 1000, 1);
-    expect(seat.crop(t + 41_000).sh).toBeLessThan(held.sh);
-    seat.framing = 'still';
-    expect(seat.moving(t + 41_000)).toBe(true);
-    expect(run(seat, t + 41_000, t + 60_000)).toEqual(held);
-    // A meter that fell silent (the microphone closed mid-phrase) is a singer gone quiet: the close-up lets go by itself.
-    seat.framing = 'voice';
-    meter(t + 70_000, 1000, 1);
-    expect(seat.heard).toBe(true);
-    expect(run(seat, t + 71_000, t + 71_000 + VOICE_ZOOM.staleMs + VOICE_ZOOM.outMs * 2)).toEqual(held);
-    expect(seat.heard).toBe(false);
+    expect(seat.voiceState(t + 3000 + VOICE_ZOOM.holdMs + VOICE_ZOOM.outMs + 200)).toMatchObject({ singing: false, zoomTo: 1, zoomNow: 1 });
+    // AUTOZOOM off: nothing asked for behind the scenes either.
+    seat.framing = 'follow';
+    meter(t + 20_000, 2000, 1);
+    expect(seat.heard).toBe(true); // heard still: the camera note, support
+    expect(seat.voiceState(t + 22_000).zoomTo).toBe(1);
+    expect(seat.crop(t + 22_000)).toEqual(held);
   });
 
   it("'voice': readings read late keep their own time — a backlog of a phrase's levels, read in one go, is a phrase heard on time; a backlog older than `staleMs` is nothing", () => {
@@ -227,19 +182,18 @@ describe('the seat', () => {
     // The phrase sung from t to t+800 ms, its 17 readings read by the seat at t+900 all at once (their own times kept).
     for (let x = t; x <= t + 800; x += 50) seat.voice(1, x);
     expect(seat.heardAt(t + 900)).toBe(true);
-    expect(run(seat, t + 900, t + 900 + VOICE_ZOOM.inMs + 100).sh).toBeCloseTo(held.sh / VOICE_ZOOM.max, 0);
-    // The break's readings (quiet from t+1000), read late too: the close-up lets go `holdMs` after the quiet began, on the readings' clock.
+    expect(seat.voiceState(t + 900 + VOICE_ZOOM.inMs + 100).zoomNow).toBeCloseTo(VOICE_ZOOM.max, 2);
+    // The break's readings (quiet from t+1000), read late too: the singer is quiet `holdMs` after the quiet began, on the readings' clock.
     for (let x = t + 1000; x <= t + 1000 + VOICE_ZOOM.holdMs + 100; x += 50) seat.voice(0, x);
     expect(seat.heardAt(t + 1000 + VOICE_ZOOM.holdMs + 200)).toBe(false);
-    expect(run(seat, t + 2600, t + 2600 + VOICE_ZOOM.outMs * 2)).toEqual(held);
     // A backlog older than `staleMs` says nothing about now: a phrase read 5 s late is not a singer heard now.
     for (let x = t + 10_000; x <= t + 10_800; x += 50) seat.voice(1, x);
     expect(seat.heardAt(t + 10_800 + VOICE_ZOOM.staleMs + 100)).toBe(false);
-    expect(run(seat, t + 10_800 + VOICE_ZOOM.staleMs + 100, t + 10_800 + VOICE_ZOOM.staleMs + 3000)).toEqual(held);
     // Readings never run backwards: one stamped before the last keeps the last's time.
     seat.voice(1, t + 20_000);
     seat.voice(1, t + 19_000);
     expect(seat.heardAt(t + 20_000 + VOICE_ZOOM.onMs + 10)).toBe(true);
+    expect(run(seat, t, t + 21_000)).toEqual(held); // and through all of it the crop stood still
   });
 
   it('never settles on measurements that disagree', () => {

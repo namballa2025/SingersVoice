@@ -809,3 +809,65 @@ when I mentioned about mobile bug… google connection getting timed out in midd
   starts with less than 15 min left renews at its own Start tap.
 - Not changed: the audio path. The next log will show `earsOut` and the default output device — the two figures this
   trial lacked.
+
+## 16 Dec 2026, 19:23: Trial 15 (trial_d5ad3d8c25b1_2026-12-16_18-17-56, SVOutput.mp4) — "damn good output from audio perspective"; the picture a second behind the voice
+
+The owner: the audio good (restore point `restore/RP_AudioGood_16DEC` = d5ad3d8); "the visual shows up 1 second later
+than audio vocal in, both in PERFORMER MODE and PUBLISHER MODE"; the karaoke video cropped under the stage strip in a
+window that is not full screen (and on the phone); the takes list deleted one by one (23 deletions in the log); the
+cautions on the stage all the time; AUTOZOOM: "let the performer shape remain stable face and chest level… the
+autozooms make more sense when more than 1 performer from perspective of PUBLISHED MODE".
+
+**Measured** (SVOutput.mp4 — the owner's export of the saved show, 159.6 s of the 325.7 s take, re-encoded at a constant
+30 fps; the audio: the mix, the voice at −8…−10 dBFS when sung, the track at 0…+2 — the log's `mixPeak`):
+- The singer's picture in the file changes only 7–8 times a second (consecutive-frame differences over the whole
+  frame: median gap 133 ms, p90 200 ms, p99 300 ms) — the cut-out pipeline on the owner's Mac ran at 7.5 fps, half the
+  worker's `TARGET_FPS` of 15. With `USB Camera (1ff7:0501)` asked for 1080p "ideal", 7.5 a second is the USB-2
+  uncompressed rate of such a camera at 1080p; the alternative is the model at 100–130 ms a frame. Which — the next
+  log says: the `cam` snapshot (below) and the `attached` line's `given` (the track's settings: size, frameRate).
+- The lip-sync offset itself could not be measured by landmarks here (no face-landmark model reachable; the YuNet
+  detector found the face in every frame but mouth openness from a 7.5-fps picture with 30-fps audio is noise). The
+  arithmetic: the show held the picture back the full lag (250 ms) ON TOP of the picture's own lateness — the camera's
+  capture-to-presentation, the cut-out's making (bitmap → model → framing → handover), half a frame of standing at
+  7.5 fps (65 ms) — so the saved picture trailed the voice by the whole of that lateness (≈ 250–450 ms by the
+  parts), and the live strip by the same less the lag. "One second" is the owner's eye; a lip 300 ms late reads as one.
+
+**Done**:
+- The picture's lateness is MEASURED, continuously (`video/localFeed.ts` `behindMs`, smoothed): `camMs` — the camera's
+  capture to its presentation (`requestVideoFrameCallback`'s `captureTime`, where the browser gives it; null on Safari),
+  `pipeMs` — the frame read off the camera (epoch ms `inAt`, the one clock the page and the worker share:
+  `performance.timeOrigin + performance.now()`) to its cut-out drawn on the page, `modelMs` the model's part, and half a
+  frame of standing at the cut-out's rate. The stage's camera line says "picture N fps, N ms behind"; the session log's
+  every snapshot carries `cam: {camFps, fps, camMs, pipeMs, modelMs, workMs, behindMs, pipeline, streamed}` (the Studio
+  and the meet's room), and the take's `show` line the lag, the lateness and the hold.
+- The show (PUBLISH MODE) takes the lateness OFF the picture's hold (`showRecorder.ts` `setPictureBehind`,
+  `pictureHoldMs = max(0, lag − behind)`): the picture of a moment goes into the file `lag` after it, like the voice.
+  A picture later than the lag grows the lag to it (the Studio: `show.setLag(behind)` before `show.start`; a meet:
+  `alignPlan(…, max(LAG_MIN_MS, behind))`) — the voice and the track wait for the picture, nothing the singer hears
+  changes. The cut-out beside the show (joins) carries the lateness in its offset (`cutoutOffsetMs − pictureBehindMs`).
+  `showDelay.test.ts` has the arithmetic.
+- The camera is asked for a RATE first (`camera.ts cameraConstraints`): `advanced: [{ frameRate: { min: 24 } }]` before
+  the size (1080p ideal on a computer) — a browser that can give 30 a second at a smaller size does, and a camera that
+  cannot is not refused (the advanced set is dropped where it cannot be met). A 7.5-fps picture is late by its own
+  frame time before anything else; 30 a second is the better picture. What the camera gave is logged (`given`).
+- PERFORMER MODE's own lateness is what the camera and the model take — now visible (the camera line, the log) and
+  smaller with a 30-fps camera; it cannot be compensated on a live screen (the voice is live).
+- AUTOZOOM (framing.ts `VoiceZoom`, stage.ts `pushIn`, showRecorder.ts `setAutozoom`): the push-in is the SHOW's —
+  the recording, the film, the audience's picture — and only with more than one singer on it (a join, a live meet), on
+  whoever is heard in the mix (the bus's levels, 0..1 over −60..0 dB, the same thresholds and eases as before); the
+  singer's OWN stage never pushes in — head to chest, still, in every framing; a solo recording the same. The seat keeps
+  the zoom AUTOZOOM would make behind the scenes (`voiceState`, support). The switch's words say so.
+- The karaoke video (`.lyrics.karaoke`): one grid row of a definite size, the video `max-width/max-height: 100 %` of it,
+  16:9, whole above the stage strip at every window size; edge to edge on a phone. The yt-track e2e measures it at
+  1280×600, 1024×640, 390×844 and 844×390.
+- The cautions (the quiet / noisy / silent / phone-call microphone notices, the camera's sit back / come closer /
+  tilt up, soft-focus) are folded behind one small orange triangle (`components/Cautions.tsx`): a tap opens them in
+  place, they close by themselves after 5 s or on the next tap; nothing at all while there is no caution. The meet's
+  bar folds its microphone notices the same way (its notice bell is as it was).
+- The takes list: a tick on every take, Select all, Delete selected (N) — beside Delete all and the row's Delete.
+- A stored Google token that ran out while the app was closed is renewed quietly at the first tap (`tokenLeftMs` 0 for
+  a signed-in session; `renewPendingAtTap` keeps the "expired" toasts for a session that died in use), and Google's
+  sign-in library is loaded at the start of a signed-in session, so that tap can open Google's window.
+
+**Not verified here**: the owner's camera and Mac (which of the two slow things it is — the next log's `cam` and
+`given` say); the lip-sync of the next saved show (measure it: the voice's onsets against the lips); the iPhone.
